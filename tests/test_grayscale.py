@@ -19,6 +19,14 @@ def gray_3d(gray_2d):
     return gray_2d[:, :, None]
 
 
+@pytest.fixture
+def gray_alpha(gray_2d):
+    """Create a grayscale + alpha image (H, W, 2)."""
+    alpha = np.linspace(0, 255, gray_2d.shape[1], dtype=np.uint8)[None, :]
+    alpha = np.broadcast_to(alpha, gray_2d.shape)
+    return np.ascontiguousarray(np.stack([gray_2d, alpha], axis=2))
+
+
 def test_jxl_2d_roundtrip_lossless(gray_2d):
     """Test lossless JXL encode/decode for 2D array."""
     data = pylibjxl.encode(gray_2d, lossless=True)
@@ -71,6 +79,39 @@ def test_jxl_grayscale_inplace_out(gray_2d):
     ret_3d = pylibjxl.decode(data, out=out_3d)
     assert ret_3d is out_3d
     np.testing.assert_array_equal(out_3d[:, :, 0], gray_2d)
+
+
+def test_jxl_gray_alpha_roundtrip_lossless(gray_alpha):
+    """Test lossless JXL encode/decode for grayscale + alpha (H, W, 2)."""
+    data = pylibjxl.encode(gray_alpha, lossless=True)
+
+    info = pylibjxl.probe(data)
+    assert info["channels"] == 2
+    assert info["color_channels"] == 1
+    assert info["has_alpha"]
+
+    decoded = pylibjxl.decode(data)
+    assert decoded.shape == gray_alpha.shape
+    assert decoded.dtype == np.uint8
+    np.testing.assert_array_equal(decoded, gray_alpha)
+
+
+def test_jxl_gray_alpha_roundtrip_lossy(gray_alpha):
+    """Test lossy JXL encode/decode for grayscale + alpha (H, W, 2)."""
+    data = pylibjxl.encode(gray_alpha, lossless=False, distance=1.0)
+    decoded = pylibjxl.decode(data)
+    assert decoded.shape == gray_alpha.shape
+    mae = np.mean(np.abs(decoded.astype(float) - gray_alpha.astype(float)), axis=(0, 1))
+    assert np.all(mae < 5.0), mae
+
+
+def test_jxl_gray_alpha_inplace_out(gray_alpha):
+    """Test JXL decode of grayscale + alpha into a pre-allocated (H, W, 2) buffer."""
+    data = pylibjxl.encode(gray_alpha, lossless=True)
+    out = np.zeros(gray_alpha.shape, dtype=np.uint8)
+    ret = pylibjxl.decode(data, out=out)
+    assert ret is out
+    np.testing.assert_array_equal(out, gray_alpha)
 
 
 def test_jpeg_2d_roundtrip(gray_2d):
@@ -185,9 +226,10 @@ def test_invalid_grayscale_dimensions():
     with pytest.raises(ValueError):
         pylibjxl.encode_jpeg(np.zeros((10, 10, 1, 1), dtype=np.uint8))
 
-    # 3D array with 2 channels
+    # 3D array with 5 channels
     with pytest.raises(ValueError):
-        pylibjxl.encode(np.zeros((10, 10, 2), dtype=np.uint8))
+        pylibjxl.encode(np.zeros((10, 10, 5), dtype=np.uint8))
 
+    # JPEG has no alpha, so grayscale + alpha is rejected
     with pytest.raises(ValueError):
         pylibjxl.encode_jpeg(np.zeros((10, 10, 2), dtype=np.uint8))

@@ -43,11 +43,13 @@ nb::bytes encode_impl(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
   const auto width = static_cast<size_t>(input.shape(1));
   const auto channels = input.ndim() == 2 ? 1 : static_cast<size_t>(input.shape(2));
 
-  if (channels != 1 && channels != 3 && channels != 4) {
+  if (channels < 1 || channels > 4) {
     throw std::invalid_argument(
-        "Input must have 1 (Grayscale), 3 (RGB), or 4 (RGBA) channels, got " +
+        "Input must have 1 (Grayscale), 2 (Grayscale+Alpha), 3 (RGB), or 4 (RGBA) channels, got " +
         std::to_string(channels));
   }
+  const bool is_gray = channels <= 2;
+  const bool has_alpha = channels == 2 || channels == 4;
 
   // Extract metadata bytes while GIL is held to avoid data races with Python GC
   std::vector<uint8_t> exif_data = extract_optional_bytes(exif);
@@ -115,9 +117,10 @@ nb::bytes encode_impl(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
     basic_info.xsize = static_cast<uint32_t>(width);
     basic_info.ysize = static_cast<uint32_t>(height);
     basic_info.bits_per_sample = 8;
-    basic_info.uses_original_profile = JXL_TRUE;
-    basic_info.num_color_channels = (channels == 1) ? 1 : 3;
-    if (channels == 4) {
+    // XYB (uses_original_profile = false) is required for efficient lossy coding
+    basic_info.uses_original_profile = lossless ? JXL_TRUE : JXL_FALSE;
+    basic_info.num_color_channels = is_gray ? 1 : 3;
+    if (has_alpha) {
       basic_info.num_extra_channels = 1;
       basic_info.alpha_bits = 8;
     }
@@ -132,7 +135,7 @@ nb::bytes encode_impl(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
       }
     } else {
       JxlColorEncoding color_encoding = {};
-      JxlColorEncodingSetToSRGB(&color_encoding, channels == 1 ? JXL_TRUE : JXL_FALSE);
+      JxlColorEncodingSetToSRGB(&color_encoding, is_gray ? JXL_TRUE : JXL_FALSE);
       if (JXL_ENC_SUCCESS != JxlEncoderSetColorEncoding(enc.get(), &color_encoding)) {
         throw std::runtime_error("JxlEncoderSetColorEncoding failed");
       }
