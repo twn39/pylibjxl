@@ -34,6 +34,10 @@ from PIL import ImageCms  # noqa: E402
 
 ICC_PAYLOAD = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
+# ICC bytes are only stored verbatim in lossless mode. Lossy (XYB) encoding
+# converts a recognized profile such as sRGB to a structured color encoding,
+# so tests that compare the exact ICC payload encode losslessly.
+
 
 # ─── Free Function: encode / decode roundtrip ───────────────────────────────────
 
@@ -87,13 +91,25 @@ class TestMetadataRoundtrip:
 
     def test_icc_roundtrip(self, sample_image):
         img = sample_image
-        data = pylibjxl.encode(img, icc=ICC_PAYLOAD)
+        data = pylibjxl.encode(img, icc=ICC_PAYLOAD, lossless=True)
         result, meta = pylibjxl.decode(data, metadata=True)
         assert result.shape == img.shape
         assert "icc" in meta
         assert "icc_profile" in meta
         assert meta["icc"] == ICC_PAYLOAD
         assert meta["icc_profile"] == ICC_PAYLOAD
+
+    def test_icc_lossy_keeps_srgb_colors(self, sample_image):
+        img = sample_image
+        data = pylibjxl.encode(img, icc=ICC_PAYLOAD, distance=1.0)
+        result, meta = pylibjxl.decode(data, metadata=True)
+        assert result.shape == img.shape
+        # sRGB is stored as a structured color encoding, not as ICC bytes
+        assert "icc" not in meta
+        # an sRGB ICC must decode exactly like the default sRGB encoding
+        np.testing.assert_array_equal(
+            result, pylibjxl.decode(pylibjxl.encode(img, distance=1.0))
+        )
 
     def test_all_four_metadata_types(self, sample_image):
         img = sample_image
@@ -103,6 +119,7 @@ class TestMetadataRoundtrip:
             xmp=XMP_PAYLOAD,
             jumbf=JUMBF_PAYLOAD,
             icc=ICC_PAYLOAD,
+            lossless=True,
         )
         result, meta = pylibjxl.decode(data, metadata=True)
         assert result.shape == img.shape
@@ -159,7 +176,7 @@ class TestContextManagerMetadata:
     def test_context_encode_with_icc(self, sample_image):
         img = sample_image
         with pylibjxl.JXL() as jxl:
-            data = jxl.encode(img, icc=ICC_PAYLOAD)
+            data = jxl.encode(img, icc=ICC_PAYLOAD, lossless=True)
             result, meta = jxl.decode(data, metadata=True)
         assert meta["icc"] == ICC_PAYLOAD
         assert meta["icc_profile"] == ICC_PAYLOAD
@@ -189,7 +206,7 @@ class TestFileIOMetadata:
     def test_write_read_with_icc(self, tmp_path, sample_image):
         img = sample_image
         path = tmp_path / "icc_meta.jxl"
-        pylibjxl.write(path, img, icc=ICC_PAYLOAD)
+        pylibjxl.write(path, img, icc=ICC_PAYLOAD, lossless=True)
         result, meta = pylibjxl.read(path, metadata=True)
         assert result.shape == img.shape
         assert meta["icc"] == ICC_PAYLOAD
@@ -206,7 +223,7 @@ class TestFileIOMetadata:
         img = sample_image
         path = tmp_path / "ctx_meta.jxl"
         with pylibjxl.JXL() as jxl:
-            jxl.write(path, img, xmp=XMP_PAYLOAD, icc=ICC_PAYLOAD)
+            jxl.write(path, img, xmp=XMP_PAYLOAD, icc=ICC_PAYLOAD, lossless=True)
             result, meta = jxl.read(path, metadata=True)
         assert meta["xmp"] == XMP_PAYLOAD
         assert meta["icc"] == ICC_PAYLOAD
@@ -222,7 +239,9 @@ class TestAsyncMetadata:
     @pytest.mark.asyncio
     async def test_async_encode_decode_metadata(self, sample_image):
         img = sample_image
-        data = await pylibjxl.encode_async(img, exif=EXIF_PAYLOAD, icc=ICC_PAYLOAD)
+        data = await pylibjxl.encode_async(
+            img, exif=EXIF_PAYLOAD, icc=ICC_PAYLOAD, lossless=True
+        )
         result, meta = await pylibjxl.decode_async(data, metadata=True)
         assert meta["exif"] == EXIF_PAYLOAD
         assert meta["icc"] == ICC_PAYLOAD
@@ -233,7 +252,12 @@ class TestAsyncMetadata:
         img = sample_image
         path = tmp_path / "async_meta.jxl"
         await pylibjxl.write_async(
-            path, img, exif=EXIF_PAYLOAD, xmp=XMP_PAYLOAD, icc=ICC_PAYLOAD
+            path,
+            img,
+            exif=EXIF_PAYLOAD,
+            xmp=XMP_PAYLOAD,
+            icc=ICC_PAYLOAD,
+            lossless=True,
         )
         result, meta = await pylibjxl.read_async(path, metadata=True)
         assert meta["exif"] == EXIF_PAYLOAD
@@ -245,7 +269,9 @@ class TestAsyncMetadata:
     async def test_async_context_metadata(self, sample_image):
         img = sample_image
         async with pylibjxl.AsyncJXL() as jxl:
-            data = await jxl.encode_async(img, xmp=XMP_PAYLOAD, icc=ICC_PAYLOAD)
+            data = await jxl.encode_async(
+                img, xmp=XMP_PAYLOAD, icc=ICC_PAYLOAD, lossless=True
+            )
             result, meta = await jxl.decode_async(data, metadata=True)
         assert meta["xmp"] == XMP_PAYLOAD
         assert meta["icc"] == ICC_PAYLOAD

@@ -115,7 +115,8 @@ nb::bytes encode_impl(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
     basic_info.xsize = static_cast<uint32_t>(width);
     basic_info.ysize = static_cast<uint32_t>(height);
     basic_info.bits_per_sample = 8;
-    basic_info.uses_original_profile = JXL_TRUE;
+    // XYB (uses_original_profile = false) is required for efficient lossy coding
+    basic_info.uses_original_profile = lossless ? JXL_TRUE : JXL_FALSE;
     basic_info.num_color_channels = (channels == 1) ? 1 : 3;
     if (channels == 4) {
       basic_info.num_extra_channels = 1;
