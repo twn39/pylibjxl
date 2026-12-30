@@ -300,3 +300,52 @@ async def test_async_context_default_timeout(sample_image):
         with pytest.raises(pylibjxl.CodecTimeoutError):
             await jxl.encode_async(big_image, effort=1)
         await task1
+
+
+def test_close_wakes_blocked_acquirer(sample_image):
+    """Closing JXL wakes threads waiting in RunnerPool::acquire instead of deadlocking."""
+    import threading
+
+    big_image = np.tile(sample_image, (2, 2, 1))
+    jxl = pylibjxl.JXL(pool_size=1)
+    waiter_errors = []
+
+    def slow_holder():
+        jxl.encode(big_image, effort=7)
+
+    def blocked_waiter():
+        time.sleep(0.02)
+        try:
+            jxl.encode(big_image, effort=1)
+        except Exception as exc:
+            waiter_errors.append(exc)
+
+    t1 = threading.Thread(target=slow_holder)
+    t2 = threading.Thread(target=blocked_waiter)
+    t1.start()
+    t2.start()
+
+    time.sleep(0.05)
+    jxl.close()
+
+    t2.join(timeout=2.0)
+    t1.join(timeout=10.0)
+
+    assert not t2.is_alive(), "Waiter thread deadlocked after JXL.close()"
+    assert len(waiter_errors) == 1
+    assert isinstance(waiter_errors[0], RuntimeError)
+    assert jxl.closed
+
+
+@pytest.mark.asyncio
+async def test_async_jpeg_not_blocked_by_jxl_pool(sample_image):
+    """JPEG async ops bypass the JXL RunnerPool semaphore to avoid head-of-line blocking."""
+    big_image = np.tile(sample_image, (2, 2, 1))
+    async with pylibjxl.AsyncJXL(pool_size=1) as jxl:
+        slow_jxl = asyncio.create_task(jxl.encode_async(big_image, effort=7))
+        await asyncio.sleep(0.02)
+        jpeg_bytes = await asyncio.wait_for(
+            jxl.encode_jpeg_async(sample_image, quality=85), timeout=1.0
+        )
+        assert jpeg_bytes.startswith(b"\xff\xd8")
+        await slow_jxl

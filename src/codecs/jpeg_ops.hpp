@@ -9,7 +9,7 @@
 namespace pylibjxl {
 
 nanobind::bytes
-encode_jpeg(nanobind::ndarray<uint8_t, nanobind::c_contig, nanobind::device::cpu> input,
+encode_jpeg(nanobind::ndarray<const uint8_t, nanobind::c_contig, nanobind::device::cpu> input,
             int quality = 95);
 
 nanobind::object decode_jpeg(

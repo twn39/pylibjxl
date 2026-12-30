@@ -22,7 +22,7 @@ namespace nb = nanobind;
 namespace pylibjxl {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nb::bytes encode_impl(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
+nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
                       int effort,
                       float distance,
                       bool lossless,
@@ -103,6 +103,10 @@ nb::bytes encode_impl(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
     JxlEncoderFrameSettingsSetOption(frame_settings, JXL_ENC_FRAME_SETTING_EFFORT, effort);
     JxlEncoderFrameSettingsSetOption(
         frame_settings, JXL_ENC_FRAME_SETTING_DECODING_SPEED, decoding_speed);
+    if (channels == 4) {
+      // Preserve caller's RGBA channel layout even when alpha is fully opaque
+      JxlEncoderFrameSettingsSetOption(frame_settings, JXL_ENC_FRAME_SETTING_STRIP_ALPHA, 0);
+    }
 
     if (lossless) {
       JxlEncoderSetFrameLossless(frame_settings, JXL_TRUE);
@@ -204,7 +208,7 @@ nb::bytes encode_impl(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
   return nb::bytes(reinterpret_cast<const char *>(output_data), output_size);
 }
 
-nb::bytes encode(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
+nb::bytes encode(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
                  int effort,
                  float distance,
                  bool lossless,
@@ -317,7 +321,8 @@ nb::object decode_impl(nb::handle data,
         continue;
       }
       if (status == JXL_DEC_NEED_IMAGE_OUT_BUFFER) {
-        const size_t result_bytes = static_cast<size_t>(info.ysize * info.xsize * channels);
+        const size_t result_bytes =
+            static_cast<size_t>(info.ysize) * static_cast<size_t>(info.xsize) * channels;
         if (out.has_value()) {
           bool shape_match = false;
           if (out->ndim() == 3 && out->shape(0) == info.ysize && out->shape(1) == info.xsize &&

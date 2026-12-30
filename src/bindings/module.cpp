@@ -37,7 +37,7 @@ NB_MODULE(_pylibjxl, m) {
 
   m.def(
       "encode",
-      [](nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
+      [](nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
          int effort,
          float distance,
          bool lossless,

@@ -74,6 +74,10 @@ std::vector<uint8_t> transcode_jpeg_to_jxl_raw(
     throw std::runtime_error("JxlEncoderStoreJPEGMetadata failed");
   }
 
+  if (effort > 9) {
+    JxlEncoderAllowExpertOptions(enc.get());
+  }
+
   JxlEncoderFrameSettings *settings = JxlEncoderFrameSettingsCreate(enc.get(), nullptr);
   if (JXL_ENC_SUCCESS !=
       JxlEncoderFrameSettingsSetOption(settings, JXL_ENC_FRAME_SETTING_EFFORT, effort)) {
@@ -135,23 +139,20 @@ std::vector<uint8_t> transcode_jxl_to_jpeg_raw(
   JxlDecoderSetInput(dec.get(), jxl_ptr, jxl_len);
   JxlDecoderCloseInput(dec.get());
 
-  constexpr size_t k_initial_size = 4096;
-  std::vector<uint8_t> jpeg_data(k_initial_size);
+  const size_t initial_size = std::max<size_t>(jxl_len * 2, 4096);
+  std::vector<uint8_t> jpeg_data(initial_size);
   size_t jpeg_pos = 0;
   bool reconstruction_seen = false;
+  bool reconstruction_complete = false;
 
-  for (int i = 0; i < 1000; ++i) {
+  for (;;) {
     JxlDecoderStatus status = JxlDecoderProcessInput(dec.get());
 
     if (status == JXL_DEC_ERROR) {
       throw std::runtime_error("JxlDecoderProcessInput failed with JXL_DEC_ERROR");
     }
-    if (status == JXL_DEC_SUCCESS) {
-      if (reconstruction_seen) {
-        size_t remaining = JxlDecoderReleaseJPEGBuffer(dec.get());
-        jpeg_pos = jpeg_data.size() - remaining;
-      }
-      break;
+    if (status == JXL_DEC_NEED_MORE_INPUT) {
+      throw std::runtime_error("Truncated JXL data: need more input for JPEG reconstruction");
     }
     if (status == JXL_DEC_JPEG_RECONSTRUCTION) {
       reconstruction_seen = true;
@@ -172,17 +173,22 @@ std::vector<uint8_t> transcode_jxl_to_jpeg_raw(
       }
       continue;
     }
-    if (status == JXL_DEC_NEED_MORE_INPUT) {
+    if (status == JXL_DEC_FULL_IMAGE || status == JXL_DEC_SUCCESS) {
+      if (reconstruction_seen) {
+        size_t remaining = JxlDecoderReleaseJPEGBuffer(dec.get());
+        jpeg_pos = jpeg_data.size() - remaining;
+        reconstruction_complete = true;
+      }
       break;
-    }
-    if (status == JXL_DEC_FULL_IMAGE) {
-      continue;
     }
     break;
   }
 
   if (!reconstruction_seen) {
     throw std::runtime_error("JXL data does not contain a reconstructible JPEG codestream");
+  }
+  if (!reconstruction_complete) {
+    throw std::runtime_error("Incomplete JPEG reconstruction from JXL data");
   }
 
   jpeg_data.resize(jpeg_pos);

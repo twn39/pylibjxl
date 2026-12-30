@@ -13,7 +13,7 @@ namespace nb = nanobind;
 
 namespace pylibjxl {
 
-nb::bytes encode_jpeg(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input, int quality) {
+nb::bytes encode_jpeg(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input, int quality) {
   if (input.ndim() != 2 && input.ndim() != 3) {
     throw std::invalid_argument(
         "Input must be a 2D (height, width) or 3D (height, width, channels) array, got ndim=" +
@@ -121,7 +121,8 @@ nb::object decode_jpeg(nb::handle data,
         out_channels = 3;
         pixel_format = TJPF_RGB;
       }
-      temp_owner.reset(new uint8_t[height * width * out_channels]);
+      temp_owner.reset(new uint8_t[static_cast<size_t>(height) * static_cast<size_t>(width) *
+                                   static_cast<size_t>(out_channels)]);
       result_ptr_var = temp_owner.get();
     }
 

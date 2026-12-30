@@ -20,6 +20,27 @@ from ._pylibjxl import (  # type: ignore
 )
 
 
+def _ensure_contiguous(arr):
+    if isinstance(arr, (bytes, bytearray)):
+        raise TypeError(f"Expected an image array, got {type(arr).__name__}")
+    if hasattr(arr, "flags") and not arr.flags.c_contiguous:
+        return np.ascontiguousarray(arr)
+    return arr
+
+
+def _read_file_buffer(path, use_mmap, consumer):
+    filepath = Path(path)
+    if not filepath.exists():
+        raise FileNotFoundError(f"No such file: '{filepath}'")
+    if use_mmap:
+        if filepath.stat().st_size == 0:
+            return consumer(b"")
+        with open(filepath, "rb") as f:
+            with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                return consumer(mm)
+    return consumer(filepath.read_bytes())
+
+
 def encode(
     input,
     effort=7,
@@ -37,11 +58,7 @@ def encode(
 
     Automatically handles non-contiguous arrays safely.
     """
-    if hasattr(input, "flags"):
-        if not input.flags.c_contiguous:
-            input = np.ascontiguousarray(input)
-        elif not input.flags.writeable:
-            input = np.array(input, copy=True)
+    input = _ensure_contiguous(input)
     return _encode(
         input,
         effort=effort,
@@ -61,11 +78,7 @@ def encode_jpeg(input, quality=95):
 
     Automatically handles non-contiguous and read-only arrays safely.
     """
-    if hasattr(input, "flags"):
-        if not input.flags.c_contiguous:
-            input = np.ascontiguousarray(input)
-        elif not input.flags.writeable:
-            input = np.array(input, copy=True)
+    input = _ensure_contiguous(input)
     return _encode_jpeg(input, quality=quality)
 
 
@@ -87,17 +100,11 @@ def read(path, *, metadata=False, out=None, use_mmap=False, timeout=None):
         FileNotFoundError: If the file does not exist.
         TimeoutError: If acquiring a runner exceeds timeout.
     """
-    filepath = Path(path)
-    if not filepath.exists():
-        raise FileNotFoundError(f"No such file: '{filepath}'")
-
-    if use_mmap:
-        with open(filepath, "rb") as f:
-            with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-                return decode(mm, metadata=metadata, out=out, timeout=timeout)
-    else:
-        data = filepath.read_bytes()
-        return decode(data, metadata=metadata, out=out, timeout=timeout)
+    return _read_file_buffer(
+        path,
+        use_mmap,
+        lambda buf: decode(buf, metadata=metadata, out=out, timeout=timeout),
+    )
 
 
 def probe(data):
@@ -126,17 +133,7 @@ def probe_file(path, *, use_mmap=False):
     Returns:
         dict with image dimensions, channels, and header info.
     """
-    filepath = Path(path)
-    if not filepath.exists():
-        raise FileNotFoundError(f"No such file: '{filepath}'")
-
-    if use_mmap:
-        with open(filepath, "rb") as f:
-            with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-                return _probe(mm)
-    else:
-        data = filepath.read_bytes()
-        return _probe(data)
+    return _read_file_buffer(path, use_mmap, _probe)
 
 
 def write(
@@ -199,17 +196,9 @@ def read_jpeg(path, *, out=None, use_mmap=False):
     Raises:
         FileNotFoundError: If the file does not exist.
     """
-    filepath = Path(path)
-    if not filepath.exists():
-        raise FileNotFoundError(f"No such file: '{filepath}'")
-
-    if use_mmap:
-        with open(filepath, "rb") as f:
-            with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-                return decode_jpeg(mm, out=out)
-    else:
-        data = filepath.read_bytes()
-        return decode_jpeg(data, out=out)
+    return _read_file_buffer(
+        path, use_mmap, lambda buf: decode_jpeg(buf, out=out)
+    )
 
 
 def write_jpeg(path, image, quality=95):

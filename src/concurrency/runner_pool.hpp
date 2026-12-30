@@ -47,10 +47,11 @@ public:
   // Release a runner back to the pool.
   void release(JxlRunnerPtr runner);
 
-  // Destroy all pooled runners and reset allocation count (for close()).
+  // Destroy all pooled runners, mark pool closed, and wake any waiting acquirers.
   void clear();
 
   // Introspection & telemetry metrics
+  [[nodiscard]] bool closed() const;
   [[nodiscard]] size_t pool_size() const;
   [[nodiscard]] size_t total_runners() const;
   [[nodiscard]] size_t available_runners() const;
@@ -68,6 +69,7 @@ private:
   size_t max_pool_size_ = 0;
   size_t threads_per_runner_ = 0;
   size_t total_created_ = 0;
+  bool closed_ = false;
   std::chrono::milliseconds idle_timeout_;
   std::vector<PooledRunner> pool_;
   mutable std::mutex mutex_;

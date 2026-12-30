@@ -1,9 +1,8 @@
 import asyncio
-import mmap
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import numpy as np
-
+from ._io import _ensure_contiguous, _read_file_buffer
 from ._pylibjxl import JXL as _JXL  # type: ignore
 from ._pylibjxl import CodecTimeoutError  # type: ignore
 
@@ -78,8 +77,7 @@ class JXL(_JXL):
         *,
         timeout=None,
     ):
-        if hasattr(input, "flags") and not input.flags.c_contiguous:
-            input = np.ascontiguousarray(input)
+        input = _ensure_contiguous(input)
         return super().encode(
             input,
             effort,
@@ -97,23 +95,18 @@ class JXL(_JXL):
         return super().decode(data, metadata=metadata, out=out, timeout=timeout)
 
     def encode_jpeg(self, input, quality=95):
-        if hasattr(input, "flags") and not input.flags.c_contiguous:
-            input = np.ascontiguousarray(input)
+        input = _ensure_contiguous(input)
         return super().encode_jpeg(input, quality=quality)
 
     # ── JXL File I/O ──
 
     def read(self, path, *, metadata=False, out=None, use_mmap=False, timeout=None):
         """Read a JXL file and return a numpy array."""
-        filepath = Path(path)
-        if not filepath.exists():
-            raise FileNotFoundError(f"No such file: '{filepath}'")
-        if use_mmap:
-            with open(filepath, "rb") as f:
-                with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-                    return self.decode(mm, metadata=metadata, out=out, timeout=timeout)
-        data = filepath.read_bytes()
-        return self.decode(data, metadata=metadata, out=out, timeout=timeout)
+        return _read_file_buffer(
+            path,
+            use_mmap,
+            lambda buf: self.decode(buf, metadata=metadata, out=out, timeout=timeout),
+        )
 
     def probe(self, data):
         """Probe JXL header metadata with zero pool contention."""
@@ -121,14 +114,7 @@ class JXL(_JXL):
 
     def probe_file(self, path, *, use_mmap=False):
         """Probe JXL file header metadata without decoding pixels."""
-        filepath = Path(path)
-        if not filepath.exists():
-            raise FileNotFoundError(f"No such file: '{filepath}'")
-        if use_mmap:
-            with open(filepath, "rb") as f:
-                with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-                    return self.probe(mm)
-        return self.probe(filepath.read_bytes())
+        return _read_file_buffer(path, use_mmap, self.probe)
 
     def write(
         self,
@@ -146,8 +132,6 @@ class JXL(_JXL):
         timeout=None,
     ):
         """Encode a numpy array and write it to a JXL file."""
-        if hasattr(image, "flags") and not image.flags.c_contiguous:
-            image = np.ascontiguousarray(image)
         filepath = Path(path)
         filepath.parent.mkdir(parents=True, exist_ok=True)
         data = self.encode(
@@ -168,20 +152,12 @@ class JXL(_JXL):
 
     def read_jpeg(self, path, *, out=None, use_mmap=False):
         """Read a JPEG file and return a numpy array (H, W, 3)."""
-        filepath = Path(path)
-        if not filepath.exists():
-            raise FileNotFoundError(f"No such file: '{filepath}'")
-        if use_mmap:
-            with open(filepath, "rb") as f:
-                with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-                    return self.decode_jpeg(mm, out=out)
-        data = filepath.read_bytes()
-        return self.decode_jpeg(data, out=out)
+        return _read_file_buffer(
+            path, use_mmap, lambda buf: self.decode_jpeg(buf, out=out)
+        )
 
     def write_jpeg(self, path, image, quality=95):
         """Encode a numpy array and write it to a JPEG file."""
-        if hasattr(image, "flags") and not image.flags.c_contiguous:
-            image = np.ascontiguousarray(image)
         filepath = Path(path)
         filepath.parent.mkdir(parents=True, exist_ok=True)
         data = self.encode_jpeg(image, quality=quality)
@@ -258,15 +234,34 @@ class AsyncJXL(JXL):
         self._semaphore = (
             asyncio.Semaphore(self.pool_size) if self.pool_size > 0 else None
         )
+        self._executor = (
+            ThreadPoolExecutor(
+                max_workers=self.pool_size, thread_name_prefix="pylibjxl"
+            )
+            if self.pool_size > 0
+            else None
+        )
+
+    def close(self):
+        super().close()
+        if self._executor is not None:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+            self._executor = None
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
 
     async def __aenter__(self):
         self.__enter__()
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        self.__exit__(exc_type, exc_val, exc_tb)
+        self.close()
 
     async def _run_guarded(self, func, *args, **kwargs):
+        if self.closed:
+            raise RuntimeError("Cannot use a closed JXL codec")
+
         timeout = kwargs.get("timeout")
         if (
             timeout is None
@@ -275,26 +270,47 @@ class AsyncJXL(JXL):
         ):
             timeout = self._default_timeout
 
-        if self._semaphore is not None:
+        loop = asyncio.get_running_loop()
+        sem = self._semaphore
+        executor = self._executor
+
+        if sem is not None and executor is not None:
             if timeout is not None and timeout > 0:
-                t0 = asyncio.get_running_loop().time()
+                t0 = loop.time()
                 try:
-                    await asyncio.wait_for(self._semaphore.acquire(), timeout=timeout)
+                    await asyncio.wait_for(sem.acquire(), timeout=timeout)
                 except asyncio.TimeoutError:
                     raise CodecTimeoutError(
                         f"RunnerPool acquisition timed out after {int(timeout * 1000)}ms"
                     ) from None
-                try:
-                    elapsed = asyncio.get_running_loop().time() - t0
-                    remaining = max(0.001, timeout - elapsed)
-                    if "timeout" in kwargs:
-                        kwargs["timeout"] = remaining
-                    return await asyncio.to_thread(func, *args, **kwargs)
-                finally:
-                    self._semaphore.release()
+                elapsed = loop.time() - t0
+                if "timeout" in kwargs:
+                    kwargs["timeout"] = max(0.001, timeout - elapsed)
             else:
-                async with self._semaphore:
-                    return await asyncio.to_thread(func, *args, **kwargs)
+                await sem.acquire()
+
+            def _run_and_release():
+                try:
+                    return func(*args, **kwargs)
+                finally:
+                    try:
+                        loop.call_soon_threadsafe(sem.release)
+                    except RuntimeError:
+                        pass
+
+            try:
+                fut = loop.run_in_executor(executor, _run_and_release)
+            except Exception:
+                sem.release()
+                raise
+
+            try:
+                return await fut
+            except asyncio.CancelledError:
+                if fut.cancel():
+                    sem.release()
+                raise
+
         return await asyncio.to_thread(func, *args, **kwargs)
 
     # ── JXL async ──
@@ -314,25 +330,19 @@ class AsyncJXL(JXL):
         timeout=None,
     ):
         """Asynchronously encode a numpy array to JXL bytes."""
-
-        def _worker(timeout=None):
-            nonlocal input
-            if hasattr(input, "flags") and not input.flags.c_contiguous:
-                input = np.ascontiguousarray(input)
-            return self.encode(
-                input,
-                effort=effort,
-                distance=distance,
-                lossless=lossless,
-                decoding_speed=decoding_speed,
-                exif=exif,
-                xmp=xmp,
-                jumbf=jumbf,
-                icc=icc,
-                timeout=timeout,
-            )
-
-        return await self._run_guarded(_worker, timeout=timeout)
+        return await self._run_guarded(
+            self.encode,
+            input,
+            effort=effort,
+            distance=distance,
+            lossless=lossless,
+            decoding_speed=decoding_speed,
+            exif=exif,
+            xmp=xmp,
+            jumbf=jumbf,
+            icc=icc,
+            timeout=timeout,
+        )
 
     async def decode_async(self, data, *, metadata=False, out=None, timeout=None):
         """Asynchronously decode JXL bytes to a numpy array."""
@@ -377,58 +387,38 @@ class AsyncJXL(JXL):
         timeout=None,
     ):
         """Asynchronously encode and write to a JXL file."""
+        return await self._run_guarded(
+            self.write,
+            path,
+            image,
+            effort=effort,
+            distance=distance,
+            lossless=lossless,
+            decoding_speed=decoding_speed,
+            exif=exif,
+            xmp=xmp,
+            jumbf=jumbf,
+            icc=icc,
+            timeout=timeout,
+        )
 
-        def _worker(timeout=None):
-            nonlocal image
-            if hasattr(image, "flags") and not image.flags.c_contiguous:
-                image = np.ascontiguousarray(image)
-            self.write(
-                path,
-                image,
-                effort=effort,
-                distance=distance,
-                lossless=lossless,
-                decoding_speed=decoding_speed,
-                exif=exif,
-                xmp=xmp,
-                jumbf=jumbf,
-                icc=icc,
-                timeout=timeout,
-            )
-
-        return await self._run_guarded(_worker, timeout=timeout)
-
-    # ── JPEG async ──
+    # ── JPEG async (uses thread-local TurboJPEG handles; bypasses JXL RunnerPool semaphore) ──
 
     async def encode_jpeg_async(self, input, quality=95):
         """Asynchronously encode numpy array to JPEG bytes."""
-
-        def _worker():
-            nonlocal input
-            if hasattr(input, "flags") and not input.flags.c_contiguous:
-                input = np.ascontiguousarray(input)
-            return self.encode_jpeg(input, quality=quality)
-
-        return await self._run_guarded(_worker)
+        return await asyncio.to_thread(self.encode_jpeg, input, quality)
 
     async def decode_jpeg_async(self, data, *, out=None):
         """Asynchronously decode JPEG bytes to numpy array."""
-        return await self._run_guarded(self.decode_jpeg, data, out=out)
+        return await asyncio.to_thread(self.decode_jpeg, data, out=out)
 
     async def read_jpeg_async(self, path, *, out=None, use_mmap=False):
         """Asynchronously read a JPEG file."""
-        return await self._run_guarded(self.read_jpeg, path, out=out, use_mmap=use_mmap)
+        return await asyncio.to_thread(self.read_jpeg, path, out=out, use_mmap=use_mmap)
 
     async def write_jpeg_async(self, path, image, quality=95):
         """Asynchronously write a JPEG file."""
-
-        def _worker():
-            nonlocal image
-            if hasattr(image, "flags") and not image.flags.c_contiguous:
-                image = np.ascontiguousarray(image)
-            self.write_jpeg(path, image, quality)
-
-        return await self._run_guarded(_worker)
+        return await asyncio.to_thread(self.write_jpeg, path, image, quality)
 
     # ── Cross-format async ──
 

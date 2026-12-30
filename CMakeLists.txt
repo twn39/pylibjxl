@@ -47,11 +47,13 @@ string(REPLACE
     "message(STATUS \"Bypassing libjpeg-turbo add_subdirectory() safeguard for pylibjxl.\")"
     _patched_content "${_orig_content}"
 )
-string(REPLACE 
+string(REPLACE
     "message(FATAL_ERROR \"The \${CMAKE_PROJECT_NAME} build system cannot be integrated into another build system using add_subdirectory().  Use ExternalProject_Add() instead.\")"
     "message(STATUS \"Bypassing libjpeg-turbo add_subdirectory() safeguard for pylibjxl.\")"
     _patched_content "${_patched_content}"
 )
+string(REPLACE "\${CMAKE_SOURCE_DIR}" "\${CMAKE_CURRENT_SOURCE_DIR}" _patched_content "${_patched_content}")
+string(REPLACE "\${CMAKE_BINARY_DIR}" "\${CMAKE_CURRENT_BINARY_DIR}" _patched_content "${_patched_content}")
 file(WRITE "${JPEG_TURBO_CMAKELISTS}" "${_patched_content}")
 add_subdirectory(third_party/libjpeg-turbo)
 file(WRITE "${JPEG_TURBO_CMAKELISTS}" "${_orig_content}")

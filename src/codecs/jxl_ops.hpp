@@ -12,7 +12,7 @@
 namespace pylibjxl {
 
 nanobind::bytes
-encode_impl(nanobind::ndarray<uint8_t, nanobind::c_contig, nanobind::device::cpu> input,
+encode_impl(nanobind::ndarray<const uint8_t, nanobind::c_contig, nanobind::device::cpu> input,
             int effort,
             float distance,
             bool lossless,
@@ -24,16 +24,17 @@ encode_impl(nanobind::ndarray<uint8_t, nanobind::c_contig, nanobind::device::cpu
             RunnerPool &pool,
             std::optional<std::chrono::milliseconds> timeout = std::nullopt);
 
-nanobind::bytes encode(nanobind::ndarray<uint8_t, nanobind::c_contig, nanobind::device::cpu> input,
-                       int effort = 7,
-                       float distance = 1.0F,
-                       bool lossless = false,
-                       int decoding_speed = 0,
-                       nanobind::handle exif = nanobind::none(),
-                       nanobind::handle xmp = nanobind::none(),
-                       nanobind::handle jumbf = nanobind::none(),
-                       nanobind::handle icc = nanobind::none(),
-                       std::optional<std::chrono::milliseconds> timeout = std::nullopt);
+nanobind::bytes
+encode(nanobind::ndarray<const uint8_t, nanobind::c_contig, nanobind::device::cpu> input,
+       int effort = 7,
+       float distance = 1.0F,
+       bool lossless = false,
+       int decoding_speed = 0,
+       nanobind::handle exif = nanobind::none(),
+       nanobind::handle xmp = nanobind::none(),
+       nanobind::handle jumbf = nanobind::none(),
+       nanobind::handle icc = nanobind::none(),
+       std::optional<std::chrono::milliseconds> timeout = std::nullopt);
 
 nanobind::object decode_impl(
     nanobind::handle data,

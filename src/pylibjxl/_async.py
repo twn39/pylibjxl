@@ -1,10 +1,10 @@
 import asyncio
 
-import numpy as np
-
 from ._io import (
     convert_jpeg_to_jxl,
     convert_jxl_to_jpeg,
+    encode,
+    encode_jpeg,
     probe,
     probe_file,
     read,
@@ -15,8 +15,6 @@ from ._io import (
 from ._pylibjxl import (  # type: ignore
     decode,
     decode_jpeg,
-    encode,
-    encode_jpeg,
     jpeg_to_jxl,
     jxl_to_jpeg,
 )
@@ -39,25 +37,19 @@ async def encode_async(
 
     Releases the GIL during the encoding process.
     """
-
-    def _worker():
-        nonlocal input
-        if hasattr(input, "flags") and not input.flags.c_contiguous:
-            input = np.ascontiguousarray(input)
-        return encode(
-            input,
-            effort=effort,
-            distance=distance,
-            lossless=lossless,
-            decoding_speed=decoding_speed,
-            exif=exif,
-            xmp=xmp,
-            jumbf=jumbf,
-            icc=icc,
-            timeout=timeout,
-        )
-
-    return await asyncio.to_thread(_worker)
+    return await asyncio.to_thread(
+        encode,
+        input,
+        effort=effort,
+        distance=distance,
+        lossless=lossless,
+        decoding_speed=decoding_speed,
+        exif=exif,
+        xmp=xmp,
+        jumbf=jumbf,
+        icc=icc,
+        timeout=timeout,
+    )
 
 
 async def decode_async(data, *, metadata=False, out=None, timeout=None):
@@ -105,38 +97,25 @@ async def write_async(
     timeout=None,
 ):
     """Asynchronously encode a numpy array and write it to a JXL file."""
-
-    def _worker():
-        nonlocal image
-        if hasattr(image, "flags") and not image.flags.c_contiguous:
-            image = np.ascontiguousarray(image)
-        write(
-            path,
-            image,
-            effort=effort,
-            distance=distance,
-            lossless=lossless,
-            decoding_speed=decoding_speed,
-            exif=exif,
-            xmp=xmp,
-            jumbf=jumbf,
-            icc=icc,
-            timeout=timeout,
-        )
-
-    return await asyncio.to_thread(_worker)
+    return await asyncio.to_thread(
+        write,
+        path,
+        image,
+        effort=effort,
+        distance=distance,
+        lossless=lossless,
+        decoding_speed=decoding_speed,
+        exif=exif,
+        xmp=xmp,
+        jumbf=jumbf,
+        icc=icc,
+        timeout=timeout,
+    )
 
 
 async def encode_jpeg_async(input, quality=95):
     """Async encode numpy array to JPEG bytes."""
-
-    def _worker():
-        nonlocal input
-        if hasattr(input, "flags") and not input.flags.c_contiguous:
-            input = np.ascontiguousarray(input)
-        return encode_jpeg(input, quality=quality)
-
-    return await asyncio.to_thread(_worker)
+    return await asyncio.to_thread(encode_jpeg, input, quality=quality)
 
 
 async def decode_jpeg_async(data, *, out=None):
@@ -161,14 +140,7 @@ async def read_jpeg_async(path, *, out=None, use_mmap=False):
 
 async def write_jpeg_async(path, image, quality=95):
     """Asynchronously encode a numpy array and write it to a JPEG file."""
-
-    def _worker():
-        nonlocal image
-        if hasattr(image, "flags") and not image.flags.c_contiguous:
-            image = np.ascontiguousarray(image)
-        write_jpeg(path, image, quality)
-
-    return await asyncio.to_thread(_worker)
+    return await asyncio.to_thread(write_jpeg, path, image, quality)
 
 
 async def convert_jpeg_to_jxl_async(jpeg_path, jxl_path, effort=7, *, timeout=None):

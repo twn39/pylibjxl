@@ -52,3 +52,27 @@ def test_encode_decode_lossless(sample_image):
 
     # Should be EXACTLY the same
     np.testing.assert_array_equal(decoded_img, img)
+
+
+def test_encode_readonly_ndarray(sample_image):
+    """Read-only C-contiguous arrays encode without copying across sync, context, and async APIs."""
+    import asyncio
+
+    readonly = sample_image.copy()
+    readonly.setflags(write=False)
+
+    assert len(pylibjxl.encode(readonly, effort=1)) > 0
+    assert len(pylibjxl.encode_jpeg(readonly, quality=85)) > 0
+
+    with pylibjxl.JXL(effort=1) as jxl:
+        assert len(jxl.encode(readonly)) > 0
+        assert len(jxl.encode_jpeg(readonly, quality=85)) > 0
+
+    async def _run_async():
+        assert len(await pylibjxl.encode_async(readonly, effort=1)) > 0
+        assert len(await pylibjxl.encode_jpeg_async(readonly, quality=85)) > 0
+        async with pylibjxl.AsyncJXL(effort=1) as jxl:
+            assert len(await jxl.encode_async(readonly)) > 0
+            assert len(await jxl.encode_jpeg_async(readonly, quality=85)) > 0
+
+    asyncio.run(_run_async())

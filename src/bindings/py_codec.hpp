@@ -51,7 +51,7 @@ public:
   PyJxlCodec(PyJxlCodec &&) = delete;
   PyJxlCodec &operator=(PyJxlCodec &&) = delete;
 
-  nb::bytes encode_image(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
+  nb::bytes encode_image(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
                          std::optional<int> effort,
                          std::optional<float> distance,
                          std::optional<bool> lossless,
@@ -83,7 +83,7 @@ public:
     return probe(data);
   }
 
-  nb::bytes encode_jpeg_image(nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu> input,
+  nb::bytes encode_jpeg_image(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
                               int quality) {
     check_closed();
     return encode_jpeg(input, quality);
@@ -134,13 +134,12 @@ public:
   void exit(nb::handle /*exc_type*/, nb::handle /*exc_val*/, nb::handle /*exc_tb*/) { close(); }
 
   void close() {
-    closed_ = true;
     if (pool_) {
       pool_->clear();
     }
   }
 
-  [[nodiscard]] bool closed() const { return closed_; }
+  [[nodiscard]] bool closed() const { return !pool_ || pool_->closed(); }
 
   [[nodiscard]] size_t pool_size() const {
     check_closed();
@@ -169,7 +168,7 @@ public:
 
 private:
   void check_closed() const {
-    if (closed_) {
+    if (closed()) {
       throw std::runtime_error("Cannot use a closed JXL codec");
     }
   }
@@ -187,7 +186,6 @@ private:
   bool lossless_;
   int decoding_speed_;
   std::optional<std::chrono::milliseconds> default_timeout_;
-  bool closed_ = false;
   std::unique_ptr<RunnerPool> pool_;
 };
 

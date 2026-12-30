@@ -112,3 +112,26 @@ class TestAsyncJXLReadWrite:
             result = await jxl.read_async(path)
             np.testing.assert_array_equal(result, img)
         assert jxl.closed
+
+
+def test_empty_file_mmap_raises_decode_error(tmp_path):
+    """0-byte files with use_mmap=True raise RuntimeError consistently instead of mmap ValueError."""
+    empty = tmp_path / "empty.jxl"
+    empty.write_bytes(b"")
+
+    with pytest.raises(RuntimeError):
+        pylibjxl.read(empty, use_mmap=True)
+    with pytest.raises(RuntimeError):
+        pylibjxl.read_jpeg(empty, use_mmap=True)
+    with pytest.raises(RuntimeError):
+        pylibjxl.probe_file(empty, use_mmap=True)
+
+
+def test_jxl_to_jpeg_truncated_raises(sample_image):
+    """Truncated JPEG-transcoded JXL raises RuntimeError instead of returning partial bytes."""
+    jpeg_bytes = pylibjxl.encode_jpeg(sample_image, quality=85)
+    jxl_bytes = pylibjxl.jpeg_to_jxl(jpeg_bytes, effort=1)
+    truncated = jxl_bytes[: len(jxl_bytes) // 2]
+
+    with pytest.raises(RuntimeError):
+        pylibjxl.jxl_to_jpeg(truncated)

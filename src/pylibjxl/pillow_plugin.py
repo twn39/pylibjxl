@@ -5,7 +5,7 @@ support for JPEG XL images with lazy loading, full metadata support (EXIF, ICC, 
 and thread pool integration.
 """
 
-from typing import Any, Union
+from typing import Any, Optional, Union, cast
 
 import numpy as np
 
@@ -41,7 +41,7 @@ def _accept(prefix: bytes) -> bool:
 
 if ImageFile is not None:
 
-    class JxlImageFile(ImageFile.ImageFile):
+    class _JxlImageFile(ImageFile.ImageFile):
         """Pillow ImageFile plugin for JPEG XL images with true deferred decoding."""
 
         format = "JXL"
@@ -88,10 +88,17 @@ if ImageFile is not None:
             self.info["bits_per_sample"] = info.get("bits_per_sample", 8)
             self.info["suggested_threads"] = info.get("suggested_threads", 1)
             self.is_animated = info.get("have_animation", False)
-            self.tile = [("jxl", (0, 0) + self.size, 0, None)]  # type: ignore[assignment]
+            tile_cls = getattr(ImageFile, "_Tile", None)
+            tile = (
+                tile_cls("jxl", (0, 0) + self.size, 0, None)
+                if tile_cls is not None
+                else ("jxl", (0, 0) + self.size, 0, None)
+            )
+            self.tile = [cast(Any, tile)]
 
         def load(self):
             """Decode pixel data when requested by Pillow or user."""
+            assert Image is not None
             if self.tile:
                 if self.fp is not None:
                     if hasattr(self.fp, "seek"):
@@ -143,7 +150,7 @@ if ImageFile is not None:
 
             return Image.Image.load(self)
 
-
+    JxlImageFile: Optional[type[_JxlImageFile]] = _JxlImageFile
 else:
     JxlImageFile = None
 
@@ -194,7 +201,7 @@ def _save(
         except Exception:
             exif = None
 
-    if hasattr(exif, "tobytes"):
+    if exif is not None and hasattr(exif, "tobytes"):
         exif = exif.tobytes()
 
     icc = info.get("icc_profile") or im.info.get("icc_profile")
@@ -243,7 +250,7 @@ def register_pillow(override: bool = True) -> None:
                   Defaults to True.
     """
     global _registered
-    if Image is None or ImageFile is None:
+    if Image is None or ImageFile is None or JxlImageFile is None:
         raise ImportError(
             "Pillow is not installed. Install it with `pip install Pillow` to use register_pillow()."
         )

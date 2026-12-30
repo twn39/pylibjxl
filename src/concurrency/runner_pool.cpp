@@ -62,6 +62,9 @@ void RunnerPool::reap_idle_runners_locked(std::chrono::steady_clock::time_point 
 
 JxlRunnerPtr RunnerPool::acquire(std::optional<std::chrono::milliseconds> timeout) {
   std::unique_lock<std::mutex> lock(mutex_);
+  if (closed_) {
+    throw std::runtime_error("Cannot use a closed JXL codec");
+  }
   auto now = std::chrono::steady_clock::now();
   reap_idle_runners_locked(now);
 
@@ -82,15 +85,19 @@ JxlRunnerPtr RunnerPool::acquire(std::optional<std::chrono::milliseconds> timeou
     return runner;
   }
 
-  // Pool capacity reached: wait for a runner to be released
+  // Pool capacity reached: wait for a runner to be released or pool closure
   if (timeout.has_value()) {
-    bool acquired = cv_.wait_for(lock, *timeout, [this] { return !pool_.empty(); });
-    if (!acquired) {
+    bool woke = cv_.wait_for(lock, *timeout, [this] { return closed_ || !pool_.empty(); });
+    if (!woke) {
       throw CodecTimeoutError("RunnerPool acquisition timed out after " +
                               std::to_string(timeout->count()) + "ms");
     }
   } else {
-    cv_.wait(lock, [this] { return !pool_.empty(); });
+    cv_.wait(lock, [this] { return closed_ || !pool_.empty(); });
+  }
+
+  if (closed_) {
+    throw std::runtime_error("Cannot use a closed JXL codec");
   }
 
   JxlRunnerPtr runner = std::move(pool_.back().runner);
@@ -102,15 +109,31 @@ void RunnerPool::release(JxlRunnerPtr runner) {
   if (runner == nullptr) {
     return;
   }
-  std::lock_guard<std::mutex> lock(mutex_);
-  pool_.push_back({std::move(runner), std::chrono::steady_clock::now()});
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (closed_) {
+      // Destroy runner after unlocking mutex_ rather than re-pooling into a closed pool
+      return;
+    }
+    pool_.push_back({std::move(runner), std::chrono::steady_clock::now()});
+  }
   cv_.notify_one();
 }
 
 void RunnerPool::clear() {
+  std::vector<PooledRunner> to_destroy;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    closed_ = true;
+    to_destroy.swap(pool_);
+    total_created_ = 0;
+  }
+  cv_.notify_all();
+}
+
+bool RunnerPool::closed() const {
   std::lock_guard<std::mutex> lock(mutex_);
-  pool_.clear();
-  total_created_ = 0;
+  return closed_;
 }
 
 size_t RunnerPool::pool_size() const {
