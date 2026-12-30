@@ -7,8 +7,8 @@
 namespace pylibjxl {
 
 // Thread-local scratch buffer with high-watermark reclamation to avoid memory bloat.
-// Default high watermark: 32 MB.
-inline constexpr size_t kDefaultBufferWatermark = 32 * 1024 * 1024;
+// Default high watermark: 8 MB.
+inline constexpr size_t kDefaultBufferWatermark = 8 * 1024 * 1024;
 
 class ThreadLocalBuffer {
 public:

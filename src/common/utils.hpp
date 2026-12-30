@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <nanobind/nanobind.h>
 #include <stdexcept>
-#include <vector>
 
 namespace pylibjxl {
 
@@ -39,14 +38,8 @@ struct ScopedPyBuffer {
   [[nodiscard]] const uint8_t *data() const { return reinterpret_cast<const uint8_t *>(view.buf); }
 
   [[nodiscard]] size_t size() const { return static_cast<size_t>(view.len); }
-};
 
-inline std::vector<uint8_t> extract_optional_bytes(const nanobind::handle &obj) {
-  if (obj.is_none()) {
-    return {};
-  }
-  ScopedPyBuffer buf(obj);
-  return {buf.data(), buf.data() + buf.size()};
-}
+  [[nodiscard]] bool empty() const { return !valid || view.len == 0; }
+};
 
 } // namespace pylibjxl

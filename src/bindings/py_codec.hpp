@@ -37,12 +37,12 @@ public:
         default_timeout_(timeout.has_value()
                              ? std::make_optional(std::chrono::milliseconds(
                                    static_cast<int64_t>(*timeout * 1000.0)))
-                             : std::nullopt) {
-    size_t tpr = threads > 0 ? static_cast<size_t>(threads) : 0;
-    size_t ps = pool_size > 0 ? static_cast<size_t>(pool_size) : 0;
-    auto it = std::chrono::milliseconds(static_cast<int64_t>(std::max(0.0, idle_timeout) * 1000.0));
-    pool_ = std::make_unique<RunnerPool>(ps, tpr, it);
-  }
+                             : std::nullopt),
+        pool_(std::make_unique<RunnerPool>(
+            pool_size > 0 ? static_cast<size_t>(pool_size) : 0,
+            threads > 0 ? static_cast<size_t>(threads) : 0,
+            std::chrono::milliseconds(
+                static_cast<int64_t>(std::max(0.0, idle_timeout) * 1000.0)))) {}
 
   ~PyJxlCodec() { close(); }
 
@@ -181,12 +181,12 @@ private:
     return default_timeout_;
   }
 
-  int effort_;
-  float distance_;
-  bool lossless_;
-  int decoding_speed_;
-  std::optional<std::chrono::milliseconds> default_timeout_;
-  std::unique_ptr<RunnerPool> pool_;
+  const int effort_;
+  const float distance_;
+  const bool lossless_;
+  const int decoding_speed_;
+  const std::optional<std::chrono::milliseconds> default_timeout_;
+  const std::unique_ptr<RunnerPool> pool_;
 };
 
 } // namespace pylibjxl

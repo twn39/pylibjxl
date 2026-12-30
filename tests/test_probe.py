@@ -80,3 +80,26 @@ async def test_async_probe(tmp_path):
         info_file_ctx = await ajxl.probe_file_async(p)
         assert info_file_ctx["width"] == 120
         assert info_file_ctx["height"] == 80
+
+
+def test_probe_suggested_threads_scaling():
+    """Small single-group images suggest 1 thread; larger multi-group images scale up within core bounds."""
+    import os
+
+    tiny = np.zeros((64, 64, 3), dtype=np.uint8)
+    assert pylibjxl.probe(pylibjxl.encode(tiny, effort=1))["suggested_threads"] == 1
+
+    single_group = np.zeros((256, 256, 3), dtype=np.uint8)
+    assert (
+        pylibjxl.probe(pylibjxl.encode(single_group, effort=1))["suggested_threads"]
+        == 1
+    )
+
+    large = np.zeros((1024, 1024, 3), dtype=np.uint8)
+    large_threads = pylibjxl.probe(pylibjxl.encode(large, effort=1))[
+        "suggested_threads"
+    ]
+    cores = os.cpu_count() or 1
+    assert 1 <= large_threads <= cores
+    if cores >= 2:
+        assert large_threads >= 2

@@ -21,6 +21,7 @@ public:
   explicit CodecTimeoutError(const char *msg) : std::runtime_error(msg) {}
 };
 
+size_t effective_cores();
 size_t suggest_threads(uint64_t xsize, uint64_t ysize);
 
 // An elastic, thread-safe pool of JxlResizableParallelRunner instances.

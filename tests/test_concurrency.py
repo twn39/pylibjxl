@@ -349,3 +349,62 @@ async def test_async_jpeg_not_blocked_by_jxl_pool(sample_image):
         )
         assert jpeg_bytes.startswith(b"\xff\xd8")
         await slow_jxl
+
+
+def test_default_pool_auto_balance():
+    """Default pool balances single-image latency and batch throughput without oversubscribing cores."""
+    import os
+    import subprocess
+    import sys
+
+    cores = os.cpu_count() or 1
+    with pylibjxl.JXL() as default_jxl:
+        assert 1 <= default_jxl.threads_per_runner <= 4
+        assert default_jxl.pool_size >= 1
+        assert default_jxl.pool_size * default_jxl.threads_per_runner <= cores
+        default_tpr = default_jxl.threads_per_runner
+
+    with pylibjxl.JXL(pool_size=1) as single_jxl:
+        assert single_jxl.pool_size == 1
+        assert default_tpr <= single_jxl.threads_per_runner <= cores
+
+        if sys.platform == "darwin":
+            res = subprocess.run(
+                ["sysctl", "-n", "hw.nperflevels"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout.strip().isdigit():
+                nlevels = int(res.stdout.strip())
+                if nlevels >= 2:
+                    perf_cores = 0
+                    for lvl in range(nlevels - 1):
+                        r = subprocess.run(
+                            ["sysctl", "-n", f"hw.perflevel{lvl}.physicalcpu"],
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        if r.returncode == 0 and r.stdout.strip().isdigit():
+                            perf_cores += int(r.stdout.strip())
+                    if perf_cores > 0:
+                        assert single_jxl.threads_per_runner == perf_cores
+
+
+def test_mixed_thumbnail_and_large_image_roundtrip(sample_image):
+    """Alternating tiny single-group thumbnails and large images preserves correctness and pool state."""
+    thumb = np.arange(64 * 64 * 3, dtype=np.uint8).reshape(64, 64, 3)
+
+    with pylibjxl.JXL(effort=1) as jxl:
+        for _ in range(3):
+            thumb_jxl = jxl.encode(thumb, lossless=True)
+            np.testing.assert_array_equal(jxl.decode(thumb_jxl), thumb)
+
+            large_jxl = jxl.encode(sample_image)
+            decoded = jxl.decode(large_jxl)
+            assert decoded.shape == sample_image.shape
+
+        assert jxl.total_runners == 1
+        assert jxl.available_runners == 1
+        assert jxl.in_use_runners == 0

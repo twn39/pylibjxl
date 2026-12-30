@@ -209,7 +209,8 @@ NB_MODULE(_pylibjxl, m) {
            &PyJxlCodec::exit,
            nb::arg("exc_type") = nb::none(),
            nb::arg("exc_val") = nb::none(),
-           nb::arg("exc_tb") = nb::none());
+           nb::arg("exc_tb") = nb::none())
+      .freeze();
 
   m.def("encode_jpeg",
         &encode_jpeg,

@@ -49,13 +49,13 @@ nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
         std::to_string(channels));
   }
 
-  // Extract metadata bytes while GIL is held to avoid data races with Python GC
-  std::vector<uint8_t> exif_data = extract_optional_bytes(exif);
-  std::vector<uint8_t> xmp_data = extract_optional_bytes(xmp);
-  std::vector<uint8_t> jumbf_data = extract_optional_bytes(jumbf);
-  std::vector<uint8_t> icc_data = extract_optional_bytes(icc);
+  // Pin optional metadata buffers while GIL is held; released automatically after GIL re-acquire
+  ScopedPyBuffer exif_buf(exif);
+  ScopedPyBuffer xmp_buf(xmp);
+  ScopedPyBuffer jumbf_buf(jumbf);
+  ScopedPyBuffer icc_buf(icc);
   const bool has_metadata =
-      !exif_data.empty() || !xmp_data.empty() || !jumbf_data.empty() || !icc_data.empty();
+      !exif_buf.empty() || !xmp_buf.empty() || !jumbf_buf.empty() || !icc_buf.empty();
 
   effort = std::clamp(effort, 1, 11);
   decoding_speed = std::clamp(decoding_speed, 0, 4);
@@ -71,18 +71,13 @@ nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
     RunnerGuard guard(pool, timeout);
     void *runner = guard.get();
 
-    if (runner != nullptr) {
-      size_t suggested = suggest_threads(width, height);
-      size_t target_threads = std::min(pool.threads_per_runner(), suggested);
-      JxlResizableParallelRunnerSetThreads(runner, std::max<size_t>(1, target_threads));
-    }
-
     JxlEncoderPtr enc(JxlEncoderCreate(nullptr));
     if (enc == nullptr) {
       throw std::runtime_error("JxlEncoderCreate failed");
     }
 
-    if (runner != nullptr) {
+    // Keep runner thread count fixed to avoid pthread create/join thrashing; skip runner for single-group thumbnails
+    if (runner != nullptr && pool.threads_per_runner() > 1 && suggest_threads(width, height) > 1) {
       if (JXL_ENC_SUCCESS !=
           JxlEncoderSetParallelRunner(enc.get(), JxlResizableParallelRunner, runner)) {
         throw std::runtime_error("JxlEncoderSetParallelRunner failed");
@@ -130,8 +125,8 @@ nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
       throw std::runtime_error("JxlEncoderSetBasicInfo failed");
     }
 
-    if (!icc_data.empty()) {
-      if (JXL_ENC_SUCCESS != JxlEncoderSetICCProfile(enc.get(), icc_data.data(), icc_data.size())) {
+    if (!icc_buf.empty()) {
+      if (JXL_ENC_SUCCESS != JxlEncoderSetICCProfile(enc.get(), icc_buf.data(), icc_buf.size())) {
         throw std::runtime_error("JxlEncoderSetICCProfile failed");
       }
     } else {
@@ -153,26 +148,26 @@ nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
     if (has_metadata) {
       JxlEncoderCloseFrames(enc.get());
 
-      if (!exif_data.empty()) {
+      if (!exif_buf.empty()) {
         // EXIF box requires 4-byte TIFF header offset prefix (usually 0) to comply with JXL spec
-        std::vector<uint8_t> exif_box(4 + exif_data.size(), 0);
-        std::memcpy(exif_box.data() + 4, exif_data.data(), exif_data.size());
+        std::vector<uint8_t> exif_box(4 + exif_buf.size(), 0);
+        std::memcpy(exif_box.data() + 4, exif_buf.data(), exif_buf.size());
         if (JXL_ENC_SUCCESS !=
             JxlEncoderAddBox(enc.get(), "Exif", exif_box.data(), exif_box.size(), JXL_TRUE)) {
           throw std::runtime_error("JxlEncoderAddBox(Exif) failed");
         }
       }
 
-      if (!xmp_data.empty()) {
+      if (!xmp_buf.empty()) {
         if (JXL_ENC_SUCCESS !=
-            JxlEncoderAddBox(enc.get(), "xml ", xmp_data.data(), xmp_data.size(), JXL_TRUE)) {
+            JxlEncoderAddBox(enc.get(), "xml ", xmp_buf.data(), xmp_buf.size(), JXL_TRUE)) {
           throw std::runtime_error("JxlEncoderAddBox(XMP) failed");
         }
       }
 
-      if (!jumbf_data.empty()) {
+      if (!jumbf_buf.empty()) {
         if (JXL_ENC_SUCCESS !=
-            JxlEncoderAddBox(enc.get(), "jumb", jumbf_data.data(), jumbf_data.size(), JXL_TRUE)) {
+            JxlEncoderAddBox(enc.get(), "jumb", jumbf_buf.data(), jumbf_buf.size(), JXL_TRUE)) {
           throw std::runtime_error("JxlEncoderAddBox(JUMBF) failed");
         }
       }
@@ -253,7 +248,7 @@ nb::object decode_impl(nb::handle data,
       throw std::runtime_error("JxlDecoderSetCms failed");
     }
 
-    if (runner != nullptr) {
+    if (runner != nullptr && pool.threads_per_runner() > 1) {
       if (JXL_DEC_SUCCESS !=
           JxlDecoderSetParallelRunner(dec.get(), JxlResizableParallelRunner, runner)) {
         throw std::runtime_error("JxlDecoderSetParallelRunner failed");
@@ -310,11 +305,6 @@ nb::object decode_impl(nb::handle data,
       if (status == JXL_DEC_BASIC_INFO) {
         if (JXL_DEC_SUCCESS != JxlDecoderGetBasicInfo(dec.get(), &info)) {
           throw std::runtime_error("JxlDecoderGetBasicInfo failed");
-        }
-        if (runner != nullptr) {
-          size_t suggested = suggest_threads(info.xsize, info.ysize);
-          size_t target_threads = std::min(pool.threads_per_runner(), suggested);
-          JxlResizableParallelRunnerSetThreads(runner, std::max<size_t>(1, target_threads));
         }
         channels = info.num_color_channels + (info.alpha_bits > 0 ? 1 : 0);
         format = {static_cast<uint32_t>(channels), JXL_TYPE_UINT8, JXL_LITTLE_ENDIAN, 0};
@@ -420,9 +410,9 @@ nb::object decode_impl(nb::handle data,
 
   nb::dict meta;
   if (!icc_data.empty()) {
-    meta["icc"] = nb::bytes(reinterpret_cast<const char *>(icc_data.data()), icc_data.size());
-    meta["icc_profile"] =
-        nb::bytes(reinterpret_cast<const char *>(icc_data.data()), icc_data.size());
+    nb::bytes icc_bytes(reinterpret_cast<const char *>(icc_data.data()), icc_data.size());
+    meta["icc"] = icc_bytes;
+    meta["icc_profile"] = icc_bytes;
   }
   for (auto &[key, value] : boxes) {
     if (key == "Exif" && value.size() > 4) {

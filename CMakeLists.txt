@@ -94,6 +94,7 @@ add_subdirectory(third_party/nanobind)
 
 # Define the extension module
 nanobind_add_module(_pylibjxl
+    FREE_THREADED
     src/concurrency/runner_pool.cpp
     src/codecs/jxl_ops.cpp
     src/codecs/jpeg_ops.cpp
@@ -120,18 +121,3 @@ install(TARGETS _pylibjxl
     DESTINATION pylibjxl
     COMPONENT runtime
 )
-
-# Strip symbols in Release mode to further reduce size
-if(CMAKE_BUILD_TYPE STREQUAL "Release")
-    if(APPLE)
-        add_custom_command(TARGET _pylibjxl POST_BUILD
-            COMMAND strip -x $<TARGET_FILE:_pylibjxl>
-            COMMENT "Stripping symbols from _pylibjxl"
-        )
-    elseif(UNIX)
-        add_custom_command(TARGET _pylibjxl POST_BUILD
-            COMMAND strip --strip-unneeded $<TARGET_FILE:_pylibjxl>
-            COMMENT "Stripping symbols from _pylibjxl"
-        )
-    endif()
-endif()

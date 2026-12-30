@@ -6,24 +6,49 @@
 #include <string>
 #include <thread>
 
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+
 namespace pylibjxl {
 
-size_t suggest_threads(uint64_t xsize, uint64_t ysize) {
-  size_t threads = JxlResizableParallelRunnerSuggestThreads(xsize, ysize);
-  if (threads == 0) {
-    threads = std::max<size_t>(1, std::thread::hardware_concurrency());
+size_t effective_cores() {
+#ifdef __APPLE__
+  int nperflevels = 0;
+  size_t sz = sizeof(nperflevels);
+  if (sysctlbyname("hw.nperflevels", &nperflevels, &sz, nullptr, 0) == 0 && nperflevels >= 2) {
+    // Exclude the final efficiency-core tier so barriered fork-join work avoids E-core stragglers
+    size_t perf_cores = 0;
+    for (int level = 0; level < nperflevels - 1; ++level) {
+      int level_cores = 0;
+      size_t lsz = sizeof(level_cores);
+      std::string key = "hw.perflevel" + std::to_string(level) + ".physicalcpu";
+      if (sysctlbyname(key.c_str(), &level_cores, &lsz, nullptr, 0) == 0 && level_cores > 0) {
+        perf_cores += static_cast<size_t>(level_cores);
+      }
+    }
+    if (perf_cores > 0) {
+      return perf_cores;
+    }
   }
-  return threads;
+#endif
+  return std::max<size_t>(1, static_cast<size_t>(std::thread::hardware_concurrency()));
+}
+
+size_t suggest_threads(uint64_t xsize, uint64_t ysize) {
+  // libjxl returns 0 for images smaller than one 256x256 group; clamp to [1, effective_cores()]
+  size_t threads = JxlResizableParallelRunnerSuggestThreads(xsize, ysize);
+  return std::clamp<size_t>(threads, 1, effective_cores());
 }
 
 RunnerPool::RunnerPool(size_t pool_size,
                        size_t threads_per_runner,
                        std::chrono::milliseconds idle_timeout)
     : idle_timeout_(idle_timeout) {
-  size_t cores = std::max<size_t>(1, std::thread::hardware_concurrency());
+  size_t cores = effective_cores();
   if (threads_per_runner == 0 && pool_size == 0) {
-    // Auto-balance: max_pool_size * threads_per_runner <= cores
-    threads_per_runner_ = std::max<size_t>(2, cores / 4);
+    // Auto-balance: 2..4 threads per runner keeps single-image latency low while filling all P-cores under batch load
+    threads_per_runner_ = std::min(cores, std::clamp<size_t>(cores / 2, 2, 4));
     max_pool_size_ = std::max<size_t>(1, cores / threads_per_runner_);
   } else if (pool_size == 0) {
     threads_per_runner_ = threads_per_runner;
