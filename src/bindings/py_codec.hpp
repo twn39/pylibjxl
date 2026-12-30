@@ -24,24 +24,35 @@ namespace pylibjxl {
 
 class PyJxlCodec {
 public:
-  explicit PyJxlCodec(int effort = 7,
-                      float distance = 1.0F,
-                      bool lossless = false,
-                      int decoding_speed = 0,
-                      int threads = 0,
-                      int pool_size = 0,
-                      std::optional<double> timeout = std::nullopt,
-                      double idle_timeout = 30.0)
+  explicit PyJxlCodec(
+      int effort = 7,
+      float distance = 1.0F,
+      bool lossless = false,
+      int decoding_speed = 0,
+      int threads = 0,
+      int pool_size = 0,
+      std::optional<double> timeout = std::nullopt,
+      double idle_timeout = 30.0
+  )
       : effort_(std::clamp(effort, 1, 11)),
         distance_(lossless ? 0.0F : std::clamp(distance, 0.0F, 25.0F)), lossless_(lossless),
         decoding_speed_(std::clamp(decoding_speed, 0, 4)),
-        default_timeout_(timeout.has_value() ? std::make_optional(std::chrono::milliseconds(
-                                                   static_cast<int64_t>(*timeout * 1000.0)))
-                                             : std::nullopt),
-        pool_(std::make_unique<RunnerPool>(pool_size > 0 ? static_cast<size_t>(pool_size) : 0,
-                                           threads > 0 ? static_cast<size_t>(threads) : 0,
-                                           std::chrono::milliseconds(static_cast<int64_t>(
-                                               std::max(0.0, idle_timeout) * 1000.0)))) {}
+        default_timeout_(
+            timeout.has_value()
+                ? std::make_optional(
+                      std::chrono::milliseconds(static_cast<int64_t>(*timeout * 1000.0))
+                  )
+                : std::nullopt
+        ),
+        pool_(
+            std::make_unique<RunnerPool>(
+                pool_size > 0 ? static_cast<size_t>(pool_size) : 0,
+                threads > 0 ? static_cast<size_t>(threads) : 0,
+                std::chrono::milliseconds(
+                    static_cast<int64_t>(std::max(0.0, idle_timeout) * 1000.0)
+                )
+            )
+        ) {}
 
   ~PyJxlCodec() { close(); }
 
@@ -50,29 +61,34 @@ public:
   PyJxlCodec(PyJxlCodec &&) = delete;
   PyJxlCodec &operator=(PyJxlCodec &&) = delete;
 
-  nb::bytes encode_image(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
-                         std::optional<int> effort,
-                         std::optional<float> distance,
-                         std::optional<bool> lossless,
-                         std::optional<int> decoding_speed,
-                         nb::handle exif,
-                         nb::handle xmp,
-                         nb::handle jumbf,
-                         nb::handle icc,
-                         std::optional<double> timeout = std::nullopt) {
+  nb::bytes encode_image(
+      nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
+      std::optional<int> effort,
+      std::optional<float> distance,
+      std::optional<bool> lossless,
+      std::optional<int> decoding_speed,
+      nb::handle exif,
+      nb::handle xmp,
+      nb::handle jumbf,
+      nb::handle icc,
+      std::optional<double> timeout = std::nullopt
+  ) {
     check_closed();
     int eff = effort.value_or(effort_);
     bool ll = lossless.value_or(lossless_);
     float dist = distance.value_or(ll ? 0.0F : distance_);
     int ds = decoding_speed.value_or(decoding_speed_);
     return encode_impl(
-        input, eff, dist, ll, ds, exif, xmp, jumbf, icc, *pool_, resolve_timeout(timeout));
+        input, eff, dist, ll, ds, exif, xmp, jumbf, icc, *pool_, resolve_timeout(timeout)
+    );
   }
 
-  nb::object decode_image(nb::handle data,
-                          bool metadata,
-                          std::optional<nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu>> out,
-                          std::optional<double> timeout = std::nullopt) {
+  nb::object decode_image(
+      nb::handle data,
+      bool metadata,
+      std::optional<nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu>> out,
+      std::optional<double> timeout = std::nullopt
+  ) {
     check_closed();
     return decode_impl(data, metadata, out, *pool_, resolve_timeout(timeout));
   }
@@ -82,22 +98,22 @@ public:
     return probe(data);
   }
 
-  nb::bytes encode_jpeg_image(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
-                              int quality) {
+  nb::bytes
+  encode_jpeg_image(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input, int quality) {
     check_closed();
     return encode_jpeg(input, quality);
   }
 
-  nb::object
-  decode_jpeg_image(nb::handle data,
-                    std::optional<nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu>> out) {
+  nb::object decode_jpeg_image(
+      nb::handle data, std::optional<nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu>> out
+  ) {
     check_closed();
     return decode_jpeg(data, out);
   }
 
-  nb::bytes jpeg_to_jxl_image(nb::handle jpeg_data,
-                              std::optional<int> effort,
-                              std::optional<double> timeout = std::nullopt) {
+  nb::bytes jpeg_to_jxl_image(
+      nb::handle jpeg_data, std::optional<int> effort, std::optional<double> timeout = std::nullopt
+  ) {
     check_closed();
     return jpeg_to_jxl_impl(jpeg_data, effort.value_or(effort_), *pool_, resolve_timeout(timeout));
   }
@@ -107,18 +123,23 @@ public:
     return jxl_to_jpeg_impl(jxl_data, *pool_, resolve_timeout(timeout));
   }
 
-  void jpeg_to_jxl_file_image(const std::string &in_path,
-                              const std::string &out_path,
-                              std::optional<int> effort,
-                              std::optional<double> timeout = std::nullopt) {
+  void jpeg_to_jxl_file_image(
+      const std::string &in_path,
+      const std::string &out_path,
+      std::optional<int> effort,
+      std::optional<double> timeout = std::nullopt
+  ) {
     check_closed();
     jpeg_to_jxl_file_impl(
-        in_path, out_path, effort.value_or(effort_), *pool_, resolve_timeout(timeout));
+        in_path, out_path, effort.value_or(effort_), *pool_, resolve_timeout(timeout)
+    );
   }
 
-  void jxl_to_jpeg_file_image(const std::string &in_path,
-                              const std::string &out_path,
-                              std::optional<double> timeout = std::nullopt) {
+  void jxl_to_jpeg_file_image(
+      const std::string &in_path,
+      const std::string &out_path,
+      std::optional<double> timeout = std::nullopt
+  ) {
     check_closed();
     jxl_to_jpeg_file_impl(in_path, out_path, *pool_, resolve_timeout(timeout));
   }

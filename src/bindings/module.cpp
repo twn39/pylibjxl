@@ -30,7 +30,8 @@ NB_MODULE(_pylibjxl, m) {
         d["patch"] = JPEGXL_PATCH_VERSION;
         return d;
       },
-      "Get libjxl version");
+      "Get libjxl version"
+  );
 
   m.def("decoder_version", &JxlDecoderVersion, "Get libjxl decoder version");
   m.def("encoder_version", &JxlEncoderVersion, "Get libjxl encoder version");
@@ -74,7 +75,8 @@ NB_MODULE(_pylibjxl, m) {
       "xmp"_a = nb::none(),
       "jumbf"_a = nb::none(),
       "icc"_a = nb::none(),
-      "timeout"_a = nb::none());
+      "timeout"_a = nb::none()
+  );
 
   m.def(
       "decode",
@@ -100,141 +102,179 @@ NB_MODULE(_pylibjxl, m) {
       "data"_a,
       "metadata"_a = false,
       "out"_a = nb::none(),
-      "timeout"_a = nb::none());
+      "timeout"_a = nb::none()
+  );
 
-  m.def("probe",
-        &probe,
-        "Probe JXL header metadata (dimensions, channels, suggested threads) in <0.05ms.\n\n"
-        "Zero runner pool contention: executes directly on the caller thread without acquiring "
-        "workers.\n\n"
-        "Args:\n"
-        "    data: Buffer object containing JXL-encoded data\n"
-        "Returns:\n"
-        "    dict containing width, height, channels, color_channels, has_alpha, bits_per_sample,\n"
-        "    exponent_bits_per_sample, have_animation, suggested_threads\n",
-        "data"_a);
+  m.def(
+      "probe",
+      &probe,
+      "Probe JXL header metadata (dimensions, channels, suggested threads) in <0.05ms.\n\n"
+      "Zero runner pool contention: executes directly on the caller thread without acquiring "
+      "workers.\n\n"
+      "Args:\n"
+      "    data: Buffer object containing JXL-encoded data\n"
+      "Returns:\n"
+      "    dict containing width, height, channels, color_channels, has_alpha, bits_per_sample,\n"
+      "    exponent_bits_per_sample, have_animation, suggested_threads\n",
+      "data"_a
+  );
 
-  nb::class_<PyJxlCodec>(m,
-                         "JXL",
-                         "Unified JXL/JPEG codec with context manager support.\n\n"
-                         "Owns an elastic thread pool that is destroyed on close().\n"
-                         "Supports JXL encode/decode, JPEG encode/decode, and\n"
-                         "cross-format transcoding.\n\n"
-                         "Usage:\n"
-                         "    with pylibjxl.JXL(effort=7, pool_size=4, timeout=5.0) as jxl:\n"
-                         "        data = jxl.encode(image)\n"
-                         "        image = jxl.decode(data)\n"
-                         "        jpeg = jxl.encode_jpeg(image)\n"
-                         "        img = jxl.decode_jpeg(jpeg)\n"
-                         "        jxl_data = jxl.jpeg_to_jxl(jpeg)\n"
-                         "        jpeg_back = jxl.jxl_to_jpeg(jxl_data)\n")
-      .def(nb::init<int, float, bool, int, int, int, std::optional<double>, double>(),
-           "effort"_a = 7,
-           "distance"_a = 1.0F,
-           "lossless"_a = false,
-           "decoding_speed"_a = 0,
-           "threads"_a = 0,
-           "pool_size"_a = 0,
-           "timeout"_a = nb::none(),
-           "idle_timeout"_a = 30.0)
-      .def("encode",
-           &PyJxlCodec::encode_image,
-           "Encode a numpy array to JXL bytes.\n\n"
-           "Per-call overrides take precedence over constructor defaults.",
-           "input"_a,
-           "effort"_a = nb::none(),
-           "distance"_a = nb::none(),
-           "lossless"_a = nb::none(),
-           "decoding_speed"_a = nb::none(),
-           "exif"_a = nb::none(),
-           "xmp"_a = nb::none(),
-           "jumbf"_a = nb::none(),
-           "icc"_a = nb::none(),
-           "timeout"_a = nb::none())
-      .def("decode",
-           &PyJxlCodec::decode_image,
-           "Decode JXL bytes, optionally extracting metadata and using an in-place output buffer.",
-           "data"_a,
-           "metadata"_a = false,
-           "out"_a = nb::none(),
-           "timeout"_a = nb::none())
-      .def("probe",
-           &PyJxlCodec::probe_image,
-           "Probe JXL header metadata (dimensions, channels, suggested threads) with zero "
-           "contention.",
-           "data"_a)
-      .def("encode_jpeg",
-           &PyJxlCodec::encode_jpeg_image,
-           "Encode numpy array to JPEG bytes (uses libjpeg-turbo, zero-copy direct output).",
-           "input"_a,
-           "quality"_a = 95)
+  nb::class_<PyJxlCodec>(
+      m,
+      "JXL",
+      "Unified JXL/JPEG codec with context manager support.\n\n"
+      "Owns an elastic thread pool that is destroyed on close().\n"
+      "Supports JXL encode/decode, JPEG encode/decode, and\n"
+      "cross-format transcoding.\n\n"
+      "Usage:\n"
+      "    with pylibjxl.JXL(effort=7, pool_size=4, timeout=5.0) as jxl:\n"
+      "        data = jxl.encode(image)\n"
+      "        image = jxl.decode(data)\n"
+      "        jpeg = jxl.encode_jpeg(image)\n"
+      "        img = jxl.decode_jpeg(jpeg)\n"
+      "        jxl_data = jxl.jpeg_to_jxl(jpeg)\n"
+      "        jpeg_back = jxl.jxl_to_jpeg(jxl_data)\n"
+  )
+      .def(
+          nb::init<int, float, bool, int, int, int, std::optional<double>, double>(),
+          "effort"_a = 7,
+          "distance"_a = 1.0F,
+          "lossless"_a = false,
+          "decoding_speed"_a = 0,
+          "threads"_a = 0,
+          "pool_size"_a = 0,
+          "timeout"_a = nb::none(),
+          "idle_timeout"_a = 30.0
+      )
+      .def(
+          "encode",
+          &PyJxlCodec::encode_image,
+          "Encode a numpy array to JXL bytes.\n\n"
+          "Per-call overrides take precedence over constructor defaults.",
+          "input"_a,
+          "effort"_a = nb::none(),
+          "distance"_a = nb::none(),
+          "lossless"_a = nb::none(),
+          "decoding_speed"_a = nb::none(),
+          "exif"_a = nb::none(),
+          "xmp"_a = nb::none(),
+          "jumbf"_a = nb::none(),
+          "icc"_a = nb::none(),
+          "timeout"_a = nb::none()
+      )
+      .def(
+          "decode",
+          &PyJxlCodec::decode_image,
+          "Decode JXL bytes, optionally extracting metadata and using an in-place output buffer.",
+          "data"_a,
+          "metadata"_a = false,
+          "out"_a = nb::none(),
+          "timeout"_a = nb::none()
+      )
+      .def(
+          "probe",
+          &PyJxlCodec::probe_image,
+          "Probe JXL header metadata (dimensions, channels, suggested threads) with zero "
+          "contention.",
+          "data"_a
+      )
+      .def(
+          "encode_jpeg",
+          &PyJxlCodec::encode_jpeg_image,
+          "Encode numpy array to JPEG bytes (uses libjpeg-turbo, zero-copy direct output).",
+          "input"_a,
+          "quality"_a = 95
+      )
       .def(
           "decode_jpeg",
           &PyJxlCodec::decode_jpeg_image,
           "Decode JPEG bytes to numpy array (H, W, 3), optionally using an in-place output buffer.",
           "data"_a,
-          "out"_a = nb::none())
-      .def("jpeg_to_jxl",
-           &PyJxlCodec::jpeg_to_jxl_image,
-           "Losslessly recompress JPEG bytes to JXL bytes.",
-           "data"_a,
-           "effort"_a = nb::none(),
-           "timeout"_a = nb::none())
-      .def("jxl_to_jpeg",
-           &PyJxlCodec::jxl_to_jpeg_image,
-           "Reconstruct original JPEG bytes from JXL bytes.",
-           "data"_a,
-           "timeout"_a = nb::none())
-      .def("jpeg_to_jxl_file",
-           &PyJxlCodec::jpeg_to_jxl_file_image,
-           "Direct C++ file-to-file lossless JPEG to JXL recompression.",
-           "in_path"_a,
-           "out_path"_a,
-           "effort"_a = nb::none(),
-           "timeout"_a = nb::none())
-      .def("jxl_to_jpeg_file",
-           &PyJxlCodec::jxl_to_jpeg_file_image,
-           "Direct C++ file-to-file lossless JXL to JPEG reconstruction.",
-           "in_path"_a,
-           "out_path"_a,
-           "timeout"_a = nb::none())
+          "out"_a = nb::none()
+      )
+      .def(
+          "jpeg_to_jxl",
+          &PyJxlCodec::jpeg_to_jxl_image,
+          "Losslessly recompress JPEG bytes to JXL bytes.",
+          "data"_a,
+          "effort"_a = nb::none(),
+          "timeout"_a = nb::none()
+      )
+      .def(
+          "jxl_to_jpeg",
+          &PyJxlCodec::jxl_to_jpeg_image,
+          "Reconstruct original JPEG bytes from JXL bytes.",
+          "data"_a,
+          "timeout"_a = nb::none()
+      )
+      .def(
+          "jpeg_to_jxl_file",
+          &PyJxlCodec::jpeg_to_jxl_file_image,
+          "Direct C++ file-to-file lossless JPEG to JXL recompression.",
+          "in_path"_a,
+          "out_path"_a,
+          "effort"_a = nb::none(),
+          "timeout"_a = nb::none()
+      )
+      .def(
+          "jxl_to_jpeg_file",
+          &PyJxlCodec::jxl_to_jpeg_file_image,
+          "Direct C++ file-to-file lossless JXL to JPEG reconstruction.",
+          "in_path"_a,
+          "out_path"_a,
+          "timeout"_a = nb::none()
+      )
       .def("close", &PyJxlCodec::close, "Close the codec and release thread pool resources.")
       .def_prop_ro("closed", &PyJxlCodec::closed, "Whether the codec has been closed.")
       .def_prop_ro(
-          "pool_size", &PyJxlCodec::pool_size, "Maximum number of parallel runners in the pool.")
+          "pool_size", &PyJxlCodec::pool_size, "Maximum number of parallel runners in the pool."
+      )
       .def_prop_ro(
-          "total_runners", &PyJxlCodec::total_runners, "Total runners currently allocated.")
-      .def_prop_ro("available_runners",
-                   &PyJxlCodec::available_runners,
-                   "Idle runners ready for immediate use.")
-      .def_prop_ro("in_use_runners",
-                   &PyJxlCodec::in_use_runners,
-                   "Number of runners currently borrowed/active.")
-      .def_prop_ro("threads_per_runner",
-                   &PyJxlCodec::threads_per_runner,
-                   "Worker threads allocated to each runner.")
+          "total_runners", &PyJxlCodec::total_runners, "Total runners currently allocated."
+      )
+      .def_prop_ro(
+          "available_runners",
+          &PyJxlCodec::available_runners,
+          "Idle runners ready for immediate use."
+      )
+      .def_prop_ro(
+          "in_use_runners",
+          &PyJxlCodec::in_use_runners,
+          "Number of runners currently borrowed/active."
+      )
+      .def_prop_ro(
+          "threads_per_runner",
+          &PyJxlCodec::threads_per_runner,
+          "Worker threads allocated to each runner."
+      )
       .def("__enter__", &PyJxlCodec::enter, nb::rv_policy::reference)
-      .def("__exit__",
-           &PyJxlCodec::exit,
-           nb::arg("exc_type") = nb::none(),
-           nb::arg("exc_val") = nb::none(),
-           nb::arg("exc_tb") = nb::none())
+      .def(
+          "__exit__",
+          &PyJxlCodec::exit,
+          nb::arg("exc_type") = nb::none(),
+          nb::arg("exc_val") = nb::none(),
+          nb::arg("exc_tb") = nb::none()
+      )
       .freeze();
 
-  m.def("encode_jpeg",
-        &encode_jpeg,
-        "Encode numpy array to JPEG bytes (using libjpeg-turbo with zero intermediate copies).\n"
-        "Input: (H, W, 3) or (H, W, 4).\n"
-        "Quality: 1-100 (default 95).",
-        "input"_a,
-        "quality"_a = 95);
+  m.def(
+      "encode_jpeg",
+      &encode_jpeg,
+      "Encode numpy array to JPEG bytes (using libjpeg-turbo with zero intermediate copies).\n"
+      "Input: (H, W, 3) or (H, W, 4).\n"
+      "Quality: 1-100 (default 95).",
+      "input"_a,
+      "quality"_a = 95
+  );
 
-  m.def("decode_jpeg",
-        &decode_jpeg,
-        "Decode JPEG bytes to numpy array (H, W, 3) (using libjpeg-turbo).\n"
-        "When out is provided, decodes in-place into the pre-allocated C-contiguous array.\n",
-        "data"_a,
-        "out"_a = nb::none());
+  m.def(
+      "decode_jpeg",
+      &decode_jpeg,
+      "Decode JPEG bytes to numpy array (H, W, 3) (using libjpeg-turbo).\n"
+      "When out is provided, decodes in-place into the pre-allocated C-contiguous array.\n",
+      "data"_a,
+      "out"_a = nb::none()
+  );
 
   m.def(
       "jpeg_to_jxl",
@@ -248,7 +288,8 @@ NB_MODULE(_pylibjxl, m) {
       "Losslessly recompress valid JPEG data to JXL bytes.",
       "data"_a,
       "effort"_a = 7,
-      "timeout"_a = nb::none());
+      "timeout"_a = nb::none()
+  );
 
   m.def(
       "jxl_to_jpeg",
@@ -261,7 +302,8 @@ NB_MODULE(_pylibjxl, m) {
       },
       "Reconstruct original JPEG data from JXL bytes (if recompressed).",
       "data"_a,
-      "timeout"_a = nb::none());
+      "timeout"_a = nb::none()
+  );
 
   m.def(
       "jpeg_to_jxl_file",
@@ -279,7 +321,8 @@ NB_MODULE(_pylibjxl, m) {
       "in_path"_a,
       "out_path"_a,
       "effort"_a = 7,
-      "timeout"_a = nb::none());
+      "timeout"_a = nb::none()
+  );
 
   m.def(
       "jxl_to_jpeg_file",
@@ -293,5 +336,6 @@ NB_MODULE(_pylibjxl, m) {
       "Direct C++ file-to-file lossless JXL to JPEG reconstruction (zero Python heap overhead).",
       "in_path"_a,
       "out_path"_a,
-      "timeout"_a = nb::none());
+      "timeout"_a = nb::none()
+  );
 }

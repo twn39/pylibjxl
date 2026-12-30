@@ -43,12 +43,13 @@ void write_file_bytes(const std::string &path, const uint8_t *data, size_t size)
   }
 }
 
-std::vector<uint8_t>
-transcode_jpeg_to_jxl_raw(const uint8_t *jpeg_ptr,
-                          size_t jpeg_len,
-                          int effort,
-                          RunnerPool &pool,
-                          std::optional<std::chrono::milliseconds> timeout = std::nullopt) {
+std::vector<uint8_t> transcode_jpeg_to_jxl_raw(
+    const uint8_t *jpeg_ptr,
+    size_t jpeg_len,
+    int effort,
+    RunnerPool &pool,
+    std::optional<std::chrono::milliseconds> timeout = std::nullopt
+) {
   effort = std::clamp(effort, 1, 11);
 
   RunnerGuard guard(pool, timeout);
@@ -111,11 +112,12 @@ transcode_jpeg_to_jxl_raw(const uint8_t *jpeg_ptr,
   return compressed;
 }
 
-std::vector<uint8_t>
-transcode_jxl_to_jpeg_raw(const uint8_t *jxl_ptr,
-                          size_t jxl_len,
-                          RunnerPool &pool,
-                          std::optional<std::chrono::milliseconds> timeout = std::nullopt) {
+std::vector<uint8_t> transcode_jxl_to_jpeg_raw(
+    const uint8_t *jxl_ptr,
+    size_t jxl_len,
+    RunnerPool &pool,
+    std::optional<std::chrono::milliseconds> timeout = std::nullopt
+) {
   RunnerGuard guard(pool, timeout);
   void *runner = guard.get();
 
@@ -166,9 +168,9 @@ transcode_jxl_to_jpeg_raw(const uint8_t *jxl_ptr,
       size_t remaining = JxlDecoderReleaseJPEGBuffer(dec.get());
       jpeg_pos = jpeg_data.size() - remaining;
       jpeg_data.resize(jpeg_data.size() * 2);
-      if (JXL_DEC_SUCCESS != JxlDecoderSetJPEGBuffer(dec.get(),
-                                                     jpeg_data.data() + jpeg_pos,
-                                                     jpeg_data.size() - jpeg_pos)) {
+      if (JXL_DEC_SUCCESS != JxlDecoderSetJPEGBuffer(
+                                 dec.get(), jpeg_data.data() + jpeg_pos, jpeg_data.size() - jpeg_pos
+                             )) {
         throw std::runtime_error("JxlDecoderSetJPEGBuffer failed after resize");
       }
       continue;
@@ -197,10 +199,12 @@ transcode_jxl_to_jpeg_raw(const uint8_t *jxl_ptr,
 
 } // namespace
 
-nb::bytes jpeg_to_jxl_impl(nb::handle jpeg_data,
-                           int effort,
-                           RunnerPool &pool,
-                           std::optional<std::chrono::milliseconds> timeout) {
+nb::bytes jpeg_to_jxl_impl(
+    nb::handle jpeg_data,
+    int effort,
+    RunnerPool &pool,
+    std::optional<std::chrono::milliseconds> timeout
+) {
   ScopedPyBuffer py_buf(jpeg_data);
   const auto *jpeg_ptr = py_buf.data();
   const auto jpeg_len = py_buf.size();
@@ -218,9 +222,9 @@ jpeg_to_jxl(nb::handle jpeg_data, int effort, std::optional<std::chrono::millise
   return jpeg_to_jxl_impl(jpeg_data, effort, global_pool(), timeout);
 }
 
-nb::bytes jxl_to_jpeg_impl(nb::handle jxl_data,
-                           RunnerPool &pool,
-                           std::optional<std::chrono::milliseconds> timeout) {
+nb::bytes jxl_to_jpeg_impl(
+    nb::handle jxl_data, RunnerPool &pool, std::optional<std::chrono::milliseconds> timeout
+) {
   ScopedPyBuffer py_buf(jxl_data);
   const auto *jxl_ptr = py_buf.data();
   const auto jxl_len = py_buf.size();
@@ -237,11 +241,13 @@ nb::bytes jxl_to_jpeg(nb::handle jxl_data, std::optional<std::chrono::millisecon
   return jxl_to_jpeg_impl(jxl_data, global_pool(), timeout);
 }
 
-void jpeg_to_jxl_file_impl(const std::string &in_path,
-                           const std::string &out_path,
-                           int effort,
-                           RunnerPool &pool,
-                           std::optional<std::chrono::milliseconds> timeout) {
+void jpeg_to_jxl_file_impl(
+    const std::string &in_path,
+    const std::string &out_path,
+    int effort,
+    RunnerPool &pool,
+    std::optional<std::chrono::milliseconds> timeout
+) {
   nb::gil_scoped_release release;
   std::vector<uint8_t> in_data = read_file_bytes(in_path);
   std::vector<uint8_t> out_data =
@@ -249,17 +255,21 @@ void jpeg_to_jxl_file_impl(const std::string &in_path,
   write_file_bytes(out_path, out_data.data(), out_data.size());
 }
 
-void jpeg_to_jxl_file(const std::string &in_path,
-                      const std::string &out_path,
-                      int effort,
-                      std::optional<std::chrono::milliseconds> timeout) {
+void jpeg_to_jxl_file(
+    const std::string &in_path,
+    const std::string &out_path,
+    int effort,
+    std::optional<std::chrono::milliseconds> timeout
+) {
   jpeg_to_jxl_file_impl(in_path, out_path, effort, global_pool(), timeout);
 }
 
-void jxl_to_jpeg_file_impl(const std::string &in_path,
-                           const std::string &out_path,
-                           RunnerPool &pool,
-                           std::optional<std::chrono::milliseconds> timeout) {
+void jxl_to_jpeg_file_impl(
+    const std::string &in_path,
+    const std::string &out_path,
+    RunnerPool &pool,
+    std::optional<std::chrono::milliseconds> timeout
+) {
   nb::gil_scoped_release release;
   std::vector<uint8_t> in_data = read_file_bytes(in_path);
   std::vector<uint8_t> out_data =
@@ -267,9 +277,11 @@ void jxl_to_jpeg_file_impl(const std::string &in_path,
   write_file_bytes(out_path, out_data.data(), out_data.size());
 }
 
-void jxl_to_jpeg_file(const std::string &in_path,
-                      const std::string &out_path,
-                      std::optional<std::chrono::milliseconds> timeout) {
+void jxl_to_jpeg_file(
+    const std::string &in_path,
+    const std::string &out_path,
+    std::optional<std::chrono::milliseconds> timeout
+) {
   jxl_to_jpeg_file_impl(in_path, out_path, global_pool(), timeout);
 }
 

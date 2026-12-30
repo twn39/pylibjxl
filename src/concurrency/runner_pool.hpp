@@ -31,9 +31,11 @@ public:
   // pool_size: maximum number of runners in the pool (= max concurrent operations)
   // threads_per_runner: internal worker threads each runner uses
   // idle_timeout: duration after which idle runners beyond min_pool_size are reaped
-  explicit RunnerPool(size_t pool_size = 0,
-                      size_t threads_per_runner = 0,
-                      std::chrono::milliseconds idle_timeout = std::chrono::milliseconds(30000));
+  explicit RunnerPool(
+      size_t pool_size = 0,
+      size_t threads_per_runner = 0,
+      std::chrono::milliseconds idle_timeout = std::chrono::milliseconds(30000)
+  );
 
   RunnerPool(const RunnerPool &) = delete;
   RunnerPool &operator=(const RunnerPool &) = delete;
@@ -80,8 +82,9 @@ private:
 // RAII guard: automatically releases the runner back to the pool on destruction.
 class RunnerGuard {
 public:
-  explicit RunnerGuard(RunnerPool &pool,
-                       std::optional<std::chrono::milliseconds> timeout = std::nullopt);
+  explicit RunnerGuard(
+      RunnerPool &pool, std::optional<std::chrono::milliseconds> timeout = std::nullopt
+  );
   ~RunnerGuard();
 
   RunnerGuard(const RunnerGuard &) = delete;

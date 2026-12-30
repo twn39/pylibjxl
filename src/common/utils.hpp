@@ -20,8 +20,10 @@ struct ScopedPyBuffer {
       valid = true;
     } else {
       PyErr_Clear();
-      throw std::invalid_argument("Object does not support Python buffer protocol or cannot be "
-                                  "read as a contiguous byte buffer");
+      throw std::invalid_argument(
+          "Object does not support Python buffer protocol or cannot be "
+          "read as a contiguous byte buffer"
+      );
     }
   }
 

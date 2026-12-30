@@ -41,9 +41,9 @@ size_t suggest_threads(uint64_t xsize, uint64_t ysize) {
   return std::clamp<size_t>(threads, 1, effective_cores());
 }
 
-RunnerPool::RunnerPool(size_t pool_size,
-                       size_t threads_per_runner,
-                       std::chrono::milliseconds idle_timeout)
+RunnerPool::RunnerPool(
+    size_t pool_size, size_t threads_per_runner, std::chrono::milliseconds idle_timeout
+)
     : idle_timeout_(idle_timeout) {
   size_t cores = effective_cores();
   if (threads_per_runner == 0 && pool_size == 0) {
@@ -115,8 +115,9 @@ JxlRunnerPtr RunnerPool::acquire(std::optional<std::chrono::milliseconds> timeou
   if (timeout.has_value()) {
     bool woke = cv_.wait_for(lock, *timeout, [this] { return closed_ || !pool_.empty(); });
     if (!woke) {
-      throw CodecTimeoutError("RunnerPool acquisition timed out after " +
-                              std::to_string(timeout->count()) + "ms");
+      throw CodecTimeoutError(
+          "RunnerPool acquisition timed out after " + std::to_string(timeout->count()) + "ms"
+      );
     }
   } else {
     cv_.wait(lock, [this] { return closed_ || !pool_.empty(); });

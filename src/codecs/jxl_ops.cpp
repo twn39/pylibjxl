@@ -22,21 +22,24 @@ namespace nb = nanobind;
 namespace pylibjxl {
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
-                      int effort,
-                      float distance,
-                      bool lossless,
-                      int decoding_speed,
-                      nb::handle exif,
-                      nb::handle xmp,
-                      nb::handle jumbf,
-                      nb::handle icc,
-                      RunnerPool &pool,
-                      std::optional<std::chrono::milliseconds> timeout) {
+nb::bytes encode_impl(
+    nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
+    int effort,
+    float distance,
+    bool lossless,
+    int decoding_speed,
+    nb::handle exif,
+    nb::handle xmp,
+    nb::handle jumbf,
+    nb::handle icc,
+    RunnerPool &pool,
+    std::optional<std::chrono::milliseconds> timeout
+) {
   if (input.ndim() != 2 && input.ndim() != 3) {
     throw std::invalid_argument(
         "Input must be a 2D (height, width) or 3D (height, width, channels) array, got ndim=" +
-        std::to_string(input.ndim()));
+        std::to_string(input.ndim())
+    );
   }
 
   const auto height = input.shape(0);
@@ -46,7 +49,8 @@ nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
   if (channels != 1 && channels != 3 && channels != 4) {
     throw std::invalid_argument(
         "Input must have 1 (Grayscale), 3 (RGB), or 4 (RGBA) channels, got " +
-        std::to_string(channels));
+        std::to_string(channels)
+    );
   }
 
   // Pin optional metadata buffers while GIL is held; released automatically after GIL re-acquire
@@ -98,7 +102,8 @@ nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
     JxlEncoderFrameSettings *frame_settings = JxlEncoderFrameSettingsCreate(enc.get(), nullptr);
     JxlEncoderFrameSettingsSetOption(frame_settings, JXL_ENC_FRAME_SETTING_EFFORT, effort);
     JxlEncoderFrameSettingsSetOption(
-        frame_settings, JXL_ENC_FRAME_SETTING_DECODING_SPEED, decoding_speed);
+        frame_settings, JXL_ENC_FRAME_SETTING_DECODING_SPEED, decoding_speed
+    );
     if (channels == 4) {
       // Preserve caller's RGBA channel layout even when alpha is fully opaque
       JxlEncoderFrameSettingsSetOption(frame_settings, JXL_ENC_FRAME_SETTING_STRIP_ALPHA, 0);
@@ -139,7 +144,8 @@ nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
     }
 
     JxlPixelFormat pixel_format = {
-        static_cast<uint32_t>(channels), JXL_TYPE_UINT8, JXL_LITTLE_ENDIAN, 0};
+        static_cast<uint32_t>(channels), JXL_TYPE_UINT8, JXL_LITTLE_ENDIAN, 0
+    };
 
     if (JXL_ENC_SUCCESS !=
         JxlEncoderAddImageFrame(frame_settings, &pixel_format, input_ptr, input_size)) {
@@ -204,35 +210,41 @@ nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
   return nb::bytes(reinterpret_cast<const char *>(output_data), output_size);
 }
 
-nb::bytes encode(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
-                 int effort,
-                 float distance,
-                 bool lossless,
-                 int decoding_speed,
-                 nb::handle exif,
-                 nb::handle xmp,
-                 nb::handle jumbf,
-                 nb::handle icc,
-                 std::optional<std::chrono::milliseconds> timeout) {
-  return encode_impl(input,
-                     effort,
-                     distance,
-                     lossless,
-                     decoding_speed,
-                     exif,
-                     xmp,
-                     jumbf,
-                     icc,
-                     global_pool(),
-                     timeout);
+nb::bytes encode(
+    nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
+    int effort,
+    float distance,
+    bool lossless,
+    int decoding_speed,
+    nb::handle exif,
+    nb::handle xmp,
+    nb::handle jumbf,
+    nb::handle icc,
+    std::optional<std::chrono::milliseconds> timeout
+) {
+  return encode_impl(
+      input,
+      effort,
+      distance,
+      lossless,
+      decoding_speed,
+      exif,
+      xmp,
+      jumbf,
+      icc,
+      global_pool(),
+      timeout
+  );
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-nb::object decode_impl(nb::handle data,
-                       bool metadata,
-                       std::optional<nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu>> out,
-                       RunnerPool &pool,
-                       std::optional<std::chrono::milliseconds> timeout) {
+nb::object decode_impl(
+    nb::handle data,
+    bool metadata,
+    std::optional<nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu>> out,
+    RunnerPool &pool,
+    std::optional<std::chrono::milliseconds> timeout
+) {
   ScopedPyBuffer py_buf(data);
   const auto *jxl_data = py_buf.data();
   const auto jxl_size = py_buf.size();
@@ -294,18 +306,20 @@ nb::object decode_impl(nb::handle data,
       if (status == JXL_DEC_COLOR_ENCODING) {
         JxlColorEncoding color_encoding = {};
         JxlDecoderStatus enc_status = JxlDecoderGetColorAsEncodedProfile(
-            dec.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, &color_encoding);
+            dec.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, &color_encoding
+        );
         // Only extract ICC profile if the image does not use a structured profile
         if (enc_status != JXL_DEC_SUCCESS) {
           size_t icc_size = 0;
           if (JXL_DEC_SUCCESS == JxlDecoderGetICCProfileSize(
-                                     dec.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, &icc_size) &&
+                                     dec.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, &icc_size
+                                 ) &&
               icc_size > 0) {
             icc_data.resize(icc_size);
-            if (JXL_DEC_SUCCESS != JxlDecoderGetColorAsICCProfile(dec.get(),
-                                                                  JXL_COLOR_PROFILE_TARGET_ORIGINAL,
-                                                                  icc_data.data(),
-                                                                  icc_data.size())) {
+            if (JXL_DEC_SUCCESS !=
+                JxlDecoderGetColorAsICCProfile(
+                    dec.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, icc_data.data(), icc_data.size()
+                )) {
               icc_data.clear();
             }
           }
@@ -331,7 +345,8 @@ nb::object decode_impl(nb::handle data,
           if (!shape_match) {
             throw std::invalid_argument(
                 "Output buffer shape does not match image shape (" + std::to_string(info.ysize) +
-                ", " + std::to_string(info.xsize) + ", " + std::to_string(channels) + ")");
+                ", " + std::to_string(info.xsize) + ", " + std::to_string(channels) + ")"
+            );
           }
           result_ptr_var = static_cast<uint8_t *>(out->data());
         } else {
@@ -371,7 +386,8 @@ nb::object decode_impl(nb::handle data,
         size_t bytes_read = box_buffer.size() - remaining;
         box_buffer.resize(box_buffer.size() + k_box_chunk_size);
         JxlDecoderSetBoxBuffer(
-            dec.get(), box_buffer.data() + bytes_read, box_buffer.size() - bytes_read);
+            dec.get(), box_buffer.data() + bytes_read, box_buffer.size() - bytes_read
+        );
         continue;
       }
       if (status == JXL_DEC_FULL_IMAGE) {
@@ -406,7 +422,8 @@ nb::object decode_impl(nb::handle data,
     } else {
       // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,modernize-avoid-c-arrays)
       size_t shape[3] = {
-          static_cast<size_t>(info.ysize), static_cast<size_t>(info.xsize), channels};
+          static_cast<size_t>(info.ysize), static_cast<size_t>(info.xsize), channels
+      };
       nb::ndarray<uint8_t, nb::numpy, nb::device::cpu> result(result_ptr_var, 3, shape, owner);
       py_result = nb::cast(result);
     }
@@ -434,10 +451,12 @@ nb::object decode_impl(nb::handle data,
   return nb::make_tuple(py_result, meta);
 }
 
-nb::object decode(nb::handle data,
-                  bool metadata,
-                  std::optional<nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu>> out,
-                  std::optional<std::chrono::milliseconds> timeout) {
+nb::object decode(
+    nb::handle data,
+    bool metadata,
+    std::optional<nb::ndarray<uint8_t, nb::c_contig, nb::device::cpu>> out,
+    std::optional<std::chrono::milliseconds> timeout
+) {
   return decode_impl(data, metadata, out, global_pool(), timeout);
 }
 
