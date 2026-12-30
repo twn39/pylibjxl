@@ -196,9 +196,7 @@ def read_jpeg(path, *, out=None, use_mmap=False):
     Raises:
         FileNotFoundError: If the file does not exist.
     """
-    return _read_file_buffer(
-        path, use_mmap, lambda buf: decode_jpeg(buf, out=out)
-    )
+    return _read_file_buffer(path, use_mmap, lambda buf: decode_jpeg(buf, out=out))
 
 
 def write_jpeg(path, image, quality=95):

@@ -10,8 +10,9 @@ jobs:
     name: Build wheels on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15, windows-latest]
 
     steps:
       - uses: actions/checkout@v4
@@ -19,15 +20,15 @@ jobs:
           submodules: recursive
 
       - name: Build wheels
-        uses: pypa/cibuildwheel@v3.3.1
+        uses: pypa/cibuildwheel@v4.4.0
         env:
-          CIBW_BUILD: "cp311-* cp312-* cp313-* cp314-*"
+          CIBW_BUILD: "cp311-* cp312-* cp313-* cp314-* cp315-*"
           CIBW_SKIP: "*-musllinux_* *-win32"
-          CIBW_ARCHS_LINUX: "x86_64"
-          CIBW_ARCHS_MACOS: x86_64 arm64
-          CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=14.0
-          CIBW_TEST_REQUIRES: "pytest pytest-asyncio pytest-benchmark pytest-cov pillow"
-          CIBW_TEST_COMMAND: "pytest {project}/tests"
+          CIBW_ARCHS_LINUX: "auto"
+          CIBW_ARCHS_MACOS: "x86_64 arm64"
+          CIBW_ENVIRONMENT_MACOS: "MACOSX_DEPLOYMENT_TARGET=15.0"
+          CIBW_TEST_REQUIRES: "pytest pytest-asyncio pytest-benchmark pillow"
+          CIBW_TEST_COMMAND: "pytest --benchmark-disable {project}/tests"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -43,17 +44,17 @@ jobs:
           submodules: recursive
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10
 
       - name: Build sdist
         run: uv build --sdist
 
       - name: Quick install check
         run: |
-          uv venv
-          uv pip install numpy
-          uv pip install dist/*.tar.gz
-          uv run python -c "import pylibjxl; print(pylibjxl.version())"
+          uv venv /tmp/sdist-venv
+          uv pip install --python /tmp/sdist-venv/bin/python numpy dist/*.tar.gz
+          cd /tmp
+          /tmp/sdist-venv/bin/python -c "import pylibjxl; print(pylibjxl.version())"
 
       - uses: actions/upload-artifact@v4
         with:

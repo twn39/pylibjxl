@@ -20,7 +20,7 @@
 - 🚀 **High Performance** — C++ core releases the GIL during heavy computation for true multi-core scaling.
 - 🔍 **Ultra-Fast Probing** — Extract JXL metadata (width, height, channels, bits) in **< 0.05ms** (~20μs) without decoding pixel buffers.
 - 🖼️ **Seamless Pillow Plugin** — Transparent `register_pillow()` with true lazy loading (`probe`), full EXIF/ICC preservation, and fast saving.
-- 🐍 **Broad Python Compatibility** — First-class support for Python 3.11, 3.12, 3.13, and **Python 3.14**.
+- 🐍 **Broad Python Compatibility** — First-class support for Python 3.11, 3.12, 3.13, 3.14, and **Python 3.15**.
 - 📦 **Metadata Excellence** — Full support for EXIF, XMP, and JUMBF metadata, plus ICC color profile management.
 - ⚡ **Async-First & Backpressure** — Native `asyncio` integration with double-layer semaphore backpressure for web services.
 - 🎯 **Elastic RunnerPool & Memory Pooling** — Dynamic pool scaling, idle runner reaping, watermark buffer pooling, and timeout protection (`CodecTimeoutError`).
