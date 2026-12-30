@@ -88,6 +88,22 @@ def test_pillow_save_grayscale(tmp_path):
     assert np.array_equal(arr, arr_out)
 
 
+def test_pillow_save_grayscale_alpha(tmp_path):
+    arr = np.zeros((50, 75, 2), dtype=np.uint8)
+    arr[:, :, 0] = 128
+    arr[:, :, 1] = 180  # Alpha
+    im = Image.fromarray(arr, mode="LA")
+
+    out_path = tmp_path / "saved_gray_alpha.jxl"
+    im.save(out_path, effort=1, lossless=True)
+
+    im2 = Image.open(out_path)
+    assert im2.size == (75, 50)
+    assert im2.mode == "LA"
+    arr_out = np.array(im2)
+    assert np.array_equal(arr, arr_out)
+
+
 def test_pillow_bytesio_stream():
     arr = np.zeros((32, 48, 3), dtype=np.uint8)
     im = Image.fromarray(arr)

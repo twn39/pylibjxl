@@ -46,12 +46,14 @@ nb::bytes encode_impl(
   const auto width = input.shape(1);
   const auto channels = input.ndim() == 2 ? size_t{1} : input.shape(2);
 
-  if (channels != 1 && channels != 3 && channels != 4) {
+  if (channels < 1 || channels > 4) {
     throw std::invalid_argument(
-        "Input must have 1 (Grayscale), 3 (RGB), or 4 (RGBA) channels, got " +
+        "Input must have 1 (Grayscale), 2 (Grayscale+Alpha), 3 (RGB), or 4 (RGBA) channels, got " +
         std::to_string(channels)
     );
   }
+  const bool is_gray = channels <= 2;
+  const bool has_alpha = channels == 2 || channels == 4;
 
   // Pin optional metadata buffers while GIL is held; released automatically after GIL re-acquire
   ScopedPyBuffer exif_buf(exif);
@@ -63,7 +65,8 @@ nb::bytes encode_impl(
 
   effort = std::clamp(effort, 1, 11);
   decoding_speed = std::clamp(decoding_speed, 0, 4);
-  distance = lossless ? 0.0F : std::clamp(distance, 0.0F, 25.0F);
+  const bool is_lossless = lossless || distance <= 0.0F;
+  distance = is_lossless ? 0.0F : std::clamp(distance, 0.0F, 25.0F);
 
   const auto *input_ptr = static_cast<const uint8_t *>(input.data());
   const auto input_size = static_cast<size_t>(input.size() * sizeof(uint8_t));
@@ -104,12 +107,12 @@ nb::bytes encode_impl(
     JxlEncoderFrameSettingsSetOption(
         frame_settings, JXL_ENC_FRAME_SETTING_DECODING_SPEED, decoding_speed
     );
-    if (channels == 4) {
-      // Preserve caller's RGBA channel layout even when alpha is fully opaque
+    if (has_alpha) {
+      // Preserve caller's alpha channel layout even when alpha is fully opaque
       JxlEncoderFrameSettingsSetOption(frame_settings, JXL_ENC_FRAME_SETTING_STRIP_ALPHA, 0);
     }
 
-    if (lossless) {
+    if (is_lossless) {
       JxlEncoderSetFrameLossless(frame_settings, JXL_TRUE);
     } else {
       JxlEncoderSetFrameDistance(frame_settings, distance);
@@ -120,9 +123,10 @@ nb::bytes encode_impl(
     basic_info.xsize = static_cast<uint32_t>(width);
     basic_info.ysize = static_cast<uint32_t>(height);
     basic_info.bits_per_sample = 8;
-    basic_info.uses_original_profile = JXL_TRUE;
-    basic_info.num_color_channels = (channels == 1) ? 1 : 3;
-    if (channels == 4) {
+    // XYB (uses_original_profile = false) is required for efficient lossy coding
+    basic_info.uses_original_profile = is_lossless ? JXL_TRUE : JXL_FALSE;
+    basic_info.num_color_channels = is_gray ? 1 : 3;
+    if (has_alpha) {
       basic_info.num_extra_channels = 1;
       basic_info.alpha_bits = 8;
     }
@@ -137,7 +141,7 @@ nb::bytes encode_impl(
       }
     } else {
       JxlColorEncoding color_encoding = {};
-      JxlColorEncodingSetToSRGB(&color_encoding, channels == 1 ? JXL_TRUE : JXL_FALSE);
+      JxlColorEncodingSetToSRGB(&color_encoding, is_gray ? JXL_TRUE : JXL_FALSE);
       if (JXL_ENC_SUCCESS != JxlEncoderSetColorEncoding(enc.get(), &color_encoding)) {
         throw std::runtime_error("JxlEncoderSetColorEncoding failed");
       }
@@ -277,8 +281,8 @@ nb::object decode_impl(
       }
     }
 
-    int events = JXL_DEC_BASIC_INFO | JXL_DEC_FULL_IMAGE |
-                 (metadata ? (JXL_DEC_BOX | JXL_DEC_COLOR_ENCODING) : 0);
+    int events = JXL_DEC_BASIC_INFO | JXL_DEC_COLOR_ENCODING | JXL_DEC_FULL_IMAGE |
+                 (metadata ? JXL_DEC_BOX : 0);
     if (metadata) {
       JxlDecoderSetDecompressBoxes(dec.get(), JXL_TRUE);
     }
@@ -308,19 +312,25 @@ nb::object decode_impl(
         JxlDecoderStatus enc_status = JxlDecoderGetColorAsEncodedProfile(
             dec.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, &color_encoding
         );
-        // Only extract ICC profile if the image does not use a structured profile
         if (enc_status != JXL_DEC_SUCCESS) {
-          size_t icc_size = 0;
-          if (JXL_DEC_SUCCESS == JxlDecoderGetICCProfileSize(
-                                     dec.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, &icc_size
-                                 ) &&
-              icc_size > 0) {
-            icc_data.resize(icc_size);
-            if (JXL_DEC_SUCCESS !=
-                JxlDecoderGetColorAsICCProfile(
-                    dec.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, icc_data.data(), icc_data.size()
-                )) {
-              icc_data.clear();
+          if (info.uses_original_profile == JXL_FALSE) {
+            // Avoid Linear sRGB 8-bit fallback and libjxl #5205 on sampled-TRC ICC profiles
+            JxlColorEncoding srgb = {};
+            JxlColorEncodingSetToSRGB(&srgb, info.num_color_channels == 1 ? JXL_TRUE : JXL_FALSE);
+            JxlDecoderSetPreferredColorProfile(dec.get(), &srgb);
+          } else if (metadata) {
+            size_t icc_size = 0;
+            if (JXL_DEC_SUCCESS == JxlDecoderGetICCProfileSize(
+                                       dec.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, &icc_size
+                                   ) &&
+                icc_size > 0) {
+              icc_data.resize(icc_size);
+              if (JXL_DEC_SUCCESS !=
+                  JxlDecoderGetColorAsICCProfile(
+                      dec.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, icc_data.data(), icc_data.size()
+                  )) {
+                icc_data.clear();
+              }
             }
           }
         }

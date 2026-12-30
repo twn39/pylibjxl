@@ -256,24 +256,24 @@ except TimeoutError:
 
 | Test Scenario | pillow-jxl-plugin | pylibjxl (Default Auto-Balanced) | Comparison Result |
 |:---|:---:|:---:|:---|
-| **JXL Decode Latency** | 15.69 ms | **13.97 ms** | **pylibjxl is ~11% faster out of the box** |
-| **JXL Encode (effort=1)** | 18.13 ms | **17.44 ms** | **pylibjxl is ~4% faster** |
-| **JXL Encode (effort=4)** | 33.59 ms | **32.75 ms** | **pylibjxl is ~3% faster** |
-| **JXL Encode (effort=7)** | 170.86 ms | **166.82 ms** | **pylibjxl is ~2% faster** |
+| **JXL Decode Latency** | 11.73 ms | **10.51 ms** | **pylibjxl is ~10% faster out of the box** |
+| **JXL Encode (effort=1)** | 15.75 ms | **15.22 ms** | **pylibjxl is ~3% faster** |
+| **JXL Encode (effort=4)** | 21.58 ms | **21.07 ms** | **pylibjxl is ~2% faster** |
+| **JXL Encode (effort=7)** | 147.41 ms | **143.51 ms** | **pylibjxl is ~3% faster** |
 
 > [!TIP]
 > **Need even lower single-image latency?**  
-> `pylibjxl` defaults to P-core auto-balancing so both single-image latency and concurrent requests stay fast without thread contention. For dedicated single-image CLI scripts that can monopolize all P-cores, use `pylibjxl.JXL(pool_size=1)` (~10.6 ms decode on the same benchmark).
+> `pylibjxl` defaults to P-core auto-balancing so both single-image latency and concurrent requests stay fast without thread contention. For dedicated single-image CLI scripts that can monopolize all P-cores, use `pylibjxl.JXL(pool_size=1)`.
 
 ### 📊 Multi-Core Concurrency Throughput Scaling
 *Evaluated with `pytest-benchmark` on Apple Silicon (1440×960 RGB image, concurrent decode):*
 
 | Concurrent Tasks | Total Latency (Median) | Effective Throughput | Speedup vs. 1 Task |
 |:---:|:---:|:---:|:---:|
-| **1 Task** | 15.93 ms | 62.8 tasks/sec | 1.00x |
-| **2 Tasks** | 19.37 ms | 103.3 tasks/sec | **1.64x** |
-| **4 Tasks** | 37.46 ms | 106.8 tasks/sec | **1.70x** |
-| **8 Tasks** | 72.48 ms | **110.4 tasks/sec** | **1.76x** |
+| **1 Task** | 11.55 ms | 86.6 tasks/sec | 1.00x |
+| **2 Tasks** | 14.50 ms | 137.9 tasks/sec | **1.59x** |
+| **4 Tasks** | 28.60 ms | 139.9 tasks/sec | **1.62x** |
+| **8 Tasks** | 54.31 ms | **147.3 tasks/sec** | **1.70x** |
 
 ### 🛠️ Key Architectural Advantages
 - **GIL-Free Execution**: The C++ core releases Python's Global Interpreter Lock (GIL) during all heavy encoding and decoding tasks.
@@ -293,7 +293,7 @@ Encodes a NumPy array into JPEG XL format.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `input` | `ndarray` | *required* | uint8 array of shape `(H, W)`, `(H, W, 1)`, `(H, W, 3)`, or `(H, W, 4)` (supports read-only arrays zero-copy). |
+| `input` | `ndarray` | *required* | uint8 array of shape `(H, W)`, `(H, W, 1)`, `(H, W, 2)`, `(H, W, 3)`, or `(H, W, 4)` (supports read-only arrays zero-copy). |
 | `effort` | `int` | `7` | Speed/size tradeoff `[1-11]`. 1=fastest, 11=best compression. |
 | `distance` | `float` | `1.0` | Perceptual quality `[0.0-25.0]`. 0.0=lossless, 1.0=visually lossless. |
 | `lossless` | `bool` | `False` | If `True`, enables mathematical lossless mode. |

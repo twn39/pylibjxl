@@ -135,6 +135,9 @@ if ImageFile is not None:
                             target_mode = "L"
                             self._mode = "L"
                             array = array.squeeze(-1)
+                        elif c == 2 and target_mode != "LA":
+                            target_mode = "LA"
+                            self._mode = "LA"
                         elif c == 3 and target_mode != "RGB":
                             target_mode = "RGB"
                             self._mode = "RGB"
