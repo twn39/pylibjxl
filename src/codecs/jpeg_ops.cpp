@@ -13,7 +13,8 @@ namespace nb = nanobind;
 
 namespace pylibjxl {
 
-nb::bytes encode_jpeg(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input, int quality) {
+nb::bytes encode_jpeg(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input,
+                      int quality) {
   if (input.ndim() != 2 && input.ndim() != 3) {
     throw std::invalid_argument(
         "Input must be a 2D (height, width) or 3D (height, width, channels) array, got ndim=" +
@@ -30,8 +31,13 @@ nb::bytes encode_jpeg(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
   quality = std::clamp(quality, 1, 100);
 
   const auto *input_ptr = static_cast<const uint8_t *>(input.data());
-  int pixel_format = (channels == 1) ? TJPF_GRAY : (channels == 3 ? TJPF_RGB : TJPF_RGBA);
-  int subsamp = (channels == 1) ? TJSAMP_GRAY : TJSAMP_444;
+  int pixel_format = TJPF_RGBA;
+  if (channels == 1) {
+    pixel_format = TJPF_GRAY;
+  } else if (channels == 3) {
+    pixel_format = TJPF_RGB;
+  }
+  const int subsamp = (channels == 1) ? TJSAMP_GRAY : TJSAMP_444;
 
   unsigned char *jpeg_buf = nullptr;
   unsigned long jpeg_size = 0; // NOLINT(google-runtime-int)
@@ -94,18 +100,17 @@ nb::object decode_jpeg(nb::handle data,
     }
 
     if (out.has_value()) {
-      if (out->ndim() == 2 && out->shape(0) == static_cast<size_t>(height) &&
-          out->shape(1) == static_cast<size_t>(width)) {
+      const bool is_gray = (out->ndim() == 2 && out->shape(0) == static_cast<size_t>(height) &&
+                            out->shape(1) == static_cast<size_t>(width)) ||
+                           (out->ndim() == 3 && out->shape(0) == static_cast<size_t>(height) &&
+                            out->shape(1) == static_cast<size_t>(width) && out->shape(2) == 1);
+      const bool is_rgb = out->ndim() == 3 && out->shape(0) == static_cast<size_t>(height) &&
+                          out->shape(1) == static_cast<size_t>(width) && out->shape(2) == 3;
+      if (is_gray) {
         out_channels = 1;
         pixel_format = TJPF_GRAY;
         result_ptr_var = static_cast<uint8_t *>(out->data());
-      } else if (out->ndim() == 3 && out->shape(0) == static_cast<size_t>(height) &&
-                 out->shape(1) == static_cast<size_t>(width) && out->shape(2) == 1) {
-        out_channels = 1;
-        pixel_format = TJPF_GRAY;
-        result_ptr_var = static_cast<uint8_t *>(out->data());
-      } else if (out->ndim() == 3 && out->shape(0) == static_cast<size_t>(height) &&
-                 out->shape(1) == static_cast<size_t>(width) && out->shape(2) == 3) {
+      } else if (is_rgb) {
         out_channels = 3;
         pixel_format = TJPF_RGB;
         result_ptr_var = static_cast<uint8_t *>(out->data());

@@ -47,7 +47,8 @@ RunnerPool::RunnerPool(size_t pool_size,
     : idle_timeout_(idle_timeout) {
   size_t cores = effective_cores();
   if (threads_per_runner == 0 && pool_size == 0) {
-    // Auto-balance: 2..4 threads per runner keeps single-image latency low while filling all P-cores under batch load
+    // Auto-balance: 2..4 threads per runner keeps single-image latency low while filling all
+    // P-cores under batch load
     threads_per_runner_ = std::min(cores, std::clamp<size_t>(cores / 2, 2, 4));
     max_pool_size_ = std::max<size_t>(1, cores / threads_per_runner_);
   } else if (pool_size == 0) {
@@ -135,7 +136,7 @@ void RunnerPool::release(JxlRunnerPtr runner) {
     return;
   }
   {
-    std::lock_guard<std::mutex> lock(mutex_);
+    const std::scoped_lock lock(mutex_);
     if (closed_) {
       // Destroy runner after unlocking mutex_ rather than re-pooling into a closed pool
       return;
@@ -148,7 +149,7 @@ void RunnerPool::release(JxlRunnerPtr runner) {
 void RunnerPool::clear() {
   std::vector<PooledRunner> to_destroy;
   {
-    std::lock_guard<std::mutex> lock(mutex_);
+    const std::scoped_lock lock(mutex_);
     closed_ = true;
     to_destroy.swap(pool_);
     total_created_ = 0;
@@ -157,32 +158,32 @@ void RunnerPool::clear() {
 }
 
 bool RunnerPool::closed() const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  const std::scoped_lock lock(mutex_);
   return closed_;
 }
 
 size_t RunnerPool::pool_size() const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  const std::scoped_lock lock(mutex_);
   return max_pool_size_;
 }
 
 size_t RunnerPool::total_runners() const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  const std::scoped_lock lock(mutex_);
   return total_created_;
 }
 
 size_t RunnerPool::available_runners() const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  const std::scoped_lock lock(mutex_);
   return pool_.size();
 }
 
 size_t RunnerPool::in_use_runners() const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  const std::scoped_lock lock(mutex_);
   return total_created_ >= pool_.size() ? (total_created_ - pool_.size()) : 0;
 }
 
 size_t RunnerPool::threads_per_runner() const {
-  std::lock_guard<std::mutex> lock(mutex_);
+  const std::scoped_lock lock(mutex_);
   return threads_per_runner_;
 }
 
@@ -190,7 +191,10 @@ RunnerGuard::RunnerGuard(RunnerPool &pool, std::optional<std::chrono::millisecon
     : pool_(pool), runner_(pool.acquire(timeout)) {}
 
 RunnerGuard::~RunnerGuard() {
-  pool_.release(std::move(runner_));
+  try {
+    pool_.release(std::move(runner_));
+  } catch (...) { // NOLINT(bugprone-empty-catch)
+  }
 }
 
 void *RunnerGuard::get() const {

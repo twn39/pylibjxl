@@ -43,12 +43,12 @@ void write_file_bytes(const std::string &path, const uint8_t *data, size_t size)
   }
 }
 
-std::vector<uint8_t> transcode_jpeg_to_jxl_raw(
-    const uint8_t *jpeg_ptr,
-    size_t jpeg_len,
-    int effort,
-    RunnerPool &pool,
-    std::optional<std::chrono::milliseconds> timeout = std::nullopt) {
+std::vector<uint8_t>
+transcode_jpeg_to_jxl_raw(const uint8_t *jpeg_ptr,
+                          size_t jpeg_len,
+                          int effort,
+                          RunnerPool &pool,
+                          std::optional<std::chrono::milliseconds> timeout = std::nullopt) {
   effort = std::clamp(effort, 1, 11);
 
   RunnerGuard guard(pool, timeout);
@@ -111,11 +111,11 @@ std::vector<uint8_t> transcode_jpeg_to_jxl_raw(
   return compressed;
 }
 
-std::vector<uint8_t> transcode_jxl_to_jpeg_raw(
-    const uint8_t *jxl_ptr,
-    size_t jxl_len,
-    RunnerPool &pool,
-    std::optional<std::chrono::milliseconds> timeout = std::nullopt) {
+std::vector<uint8_t>
+transcode_jxl_to_jpeg_raw(const uint8_t *jxl_ptr,
+                          size_t jxl_len,
+                          RunnerPool &pool,
+                          std::optional<std::chrono::milliseconds> timeout = std::nullopt) {
   RunnerGuard guard(pool, timeout);
   void *runner = guard.get();
 
@@ -198,9 +198,9 @@ std::vector<uint8_t> transcode_jxl_to_jpeg_raw(
 } // namespace
 
 nb::bytes jpeg_to_jxl_impl(nb::handle jpeg_data,
-                            int effort,
-                            RunnerPool &pool,
-                            std::optional<std::chrono::milliseconds> timeout) {
+                           int effort,
+                           RunnerPool &pool,
+                           std::optional<std::chrono::milliseconds> timeout) {
   ScopedPyBuffer py_buf(jpeg_data);
   const auto *jpeg_ptr = py_buf.data();
   const auto jpeg_len = py_buf.size();
@@ -213,9 +213,8 @@ nb::bytes jpeg_to_jxl_impl(nb::handle jpeg_data,
   return nb::bytes(reinterpret_cast<const char *>(compressed.data()), compressed.size());
 }
 
-nb::bytes jpeg_to_jxl(nb::handle jpeg_data,
-                      int effort,
-                      std::optional<std::chrono::milliseconds> timeout) {
+nb::bytes
+jpeg_to_jxl(nb::handle jpeg_data, int effort, std::optional<std::chrono::milliseconds> timeout) {
   return jpeg_to_jxl_impl(jpeg_data, effort, global_pool(), timeout);
 }
 

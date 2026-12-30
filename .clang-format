@@ -12,7 +12,7 @@ BinPackParameters: false
 BreakBeforeBraces: Attach
 IncludeBlocks: Regroup
 IncludeCategories:
-  - Regex: '^<pybind11/'
+  - Regex: '^<nanobind/'
     Priority: 3
   - Regex: '^<jxl/'
     Priority: 2

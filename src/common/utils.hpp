@@ -1,8 +1,9 @@
 #pragma once
 
 #include <cstdint>
-#include <nanobind/nanobind.h>
 #include <stdexcept>
+
+#include <nanobind/nanobind.h>
 
 namespace pylibjxl {
 

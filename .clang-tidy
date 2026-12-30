@@ -34,4 +34,4 @@ CheckOptions:
   - key: readability-identifier-naming.ConstantCase
     value: lower_case
   - key: performance-unnecessary-value-param.AllowedTypes
-    value: 'py::.*'
+    value: 'nanobind::.*'

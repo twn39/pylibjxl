@@ -39,9 +39,9 @@ nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
         std::to_string(input.ndim()));
   }
 
-  const auto height = static_cast<size_t>(input.shape(0));
-  const auto width = static_cast<size_t>(input.shape(1));
-  const auto channels = input.ndim() == 2 ? 1 : static_cast<size_t>(input.shape(2));
+  const auto height = input.shape(0);
+  const auto width = input.shape(1);
+  const auto channels = input.ndim() == 2 ? size_t{1} : input.shape(2);
 
   if (channels != 1 && channels != 3 && channels != 4) {
     throw std::invalid_argument(
@@ -76,7 +76,8 @@ nb::bytes encode_impl(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> 
       throw std::runtime_error("JxlEncoderCreate failed");
     }
 
-    // Keep runner thread count fixed to avoid pthread create/join thrashing; skip runner for single-group thumbnails
+    // Keep runner thread count fixed to avoid pthread create/join thrashing; skip runner for
+    // single-group thumbnails
     if (runner != nullptr && pool.threads_per_runner() > 1 && suggest_threads(width, height) > 1) {
       if (JXL_ENC_SUCCESS !=
           JxlEncoderSetParallelRunner(enc.get(), JxlResizableParallelRunner, runner)) {
@@ -213,8 +214,17 @@ nb::bytes encode(nb::ndarray<const uint8_t, nb::c_contig, nb::device::cpu> input
                  nb::handle jumbf,
                  nb::handle icc,
                  std::optional<std::chrono::milliseconds> timeout) {
-  return encode_impl(
-      input, effort, distance, lossless, decoding_speed, exif, xmp, jumbf, icc, global_pool(), timeout);
+  return encode_impl(input,
+                     effort,
+                     distance,
+                     lossless,
+                     decoding_speed,
+                     exif,
+                     xmp,
+                     jumbf,
+                     icc,
+                     global_pool(),
+                     timeout);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -314,14 +324,10 @@ nb::object decode_impl(nb::handle data,
         const size_t result_bytes =
             static_cast<size_t>(info.ysize) * static_cast<size_t>(info.xsize) * channels;
         if (out.has_value()) {
-          bool shape_match = false;
-          if (out->ndim() == 3 && out->shape(0) == info.ysize && out->shape(1) == info.xsize &&
-              out->shape(2) == channels) {
-            shape_match = true;
-          } else if (out->ndim() == 2 && channels == 1 && out->shape(0) == info.ysize &&
-                     out->shape(1) == info.xsize) {
-            shape_match = true;
-          }
+          const bool shape_match = (out->ndim() == 3 && out->shape(0) == info.ysize &&
+                                    out->shape(1) == info.xsize && out->shape(2) == channels) ||
+                                   (out->ndim() == 2 && channels == 1 &&
+                                    out->shape(0) == info.ysize && out->shape(1) == info.xsize);
           if (!shape_match) {
             throw std::invalid_argument(
                 "Output buffer shape does not match image shape (" + std::to_string(info.ysize) +
@@ -340,9 +346,10 @@ nb::object decode_impl(nb::handle data,
       }
       if (status == JXL_DEC_BOX) {
         if (!current_box_type.empty()) {
-          size_t remaining = JxlDecoderReleaseBoxBuffer(dec.get());
+          const size_t remaining = JxlDecoderReleaseBoxBuffer(dec.get());
           box_buffer.resize(box_buffer.size() - remaining);
           boxes[current_box_type] = std::move(box_buffer);
+          box_buffer.clear();
           current_box_type.clear();
         }
 
@@ -375,9 +382,10 @@ nb::object decode_impl(nb::handle data,
       }
       if (status == JXL_DEC_SUCCESS) {
         if (!current_box_type.empty()) {
-          size_t remaining = JxlDecoderReleaseBoxBuffer(dec.get());
+          const size_t remaining = JxlDecoderReleaseBoxBuffer(dec.get());
           box_buffer.resize(box_buffer.size() - remaining);
           boxes[current_box_type] = std::move(box_buffer);
+          box_buffer.clear();
         }
         break;
       }
@@ -495,4 +503,3 @@ nb::dict probe(nb::handle data) {
 }
 
 } // namespace pylibjxl
-

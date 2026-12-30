@@ -1,11 +1,11 @@
+#include <jxl/decode.h>
+#include <jxl/encode.h>
+#include <jxl/version.h>
+
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
-
-#include <jxl/decode.h>
-#include <jxl/encode.h>
-#include <jxl/version.h>
 
 #include "bindings/py_codec.hpp"
 #include "codecs/jpeg_ops.hpp"
@@ -23,7 +23,7 @@ NB_MODULE(_pylibjxl, m) {
 
   m.def(
       "version",
-      []() {
+      [] {
         nb::dict d;
         d["major"] = JPEGXL_MAJOR_VERSION;
         d["minor"] = JPEGXL_MINOR_VERSION;
@@ -102,17 +102,17 @@ NB_MODULE(_pylibjxl, m) {
       "out"_a = nb::none(),
       "timeout"_a = nb::none());
 
-  m.def(
-      "probe",
-      &probe,
-      "Probe JXL header metadata (dimensions, channels, suggested threads) in <0.05ms.\n\n"
-      "Zero runner pool contention: executes directly on the caller thread without acquiring workers.\n\n"
-      "Args:\n"
-      "    data: Buffer object containing JXL-encoded data\n"
-      "Returns:\n"
-      "    dict containing width, height, channels, color_channels, has_alpha, bits_per_sample,\n"
-      "    exponent_bits_per_sample, have_animation, suggested_threads\n",
-      "data"_a);
+  m.def("probe",
+        &probe,
+        "Probe JXL header metadata (dimensions, channels, suggested threads) in <0.05ms.\n\n"
+        "Zero runner pool contention: executes directly on the caller thread without acquiring "
+        "workers.\n\n"
+        "Args:\n"
+        "    data: Buffer object containing JXL-encoded data\n"
+        "Returns:\n"
+        "    dict containing width, height, channels, color_channels, has_alpha, bits_per_sample,\n"
+        "    exponent_bits_per_sample, have_animation, suggested_threads\n",
+        "data"_a);
 
   nb::class_<PyJxlCodec>(m,
                          "JXL",
@@ -160,7 +160,8 @@ NB_MODULE(_pylibjxl, m) {
            "timeout"_a = nb::none())
       .def("probe",
            &PyJxlCodec::probe_image,
-           "Probe JXL header metadata (dimensions, channels, suggested threads) with zero contention.",
+           "Probe JXL header metadata (dimensions, channels, suggested threads) with zero "
+           "contention.",
            "data"_a)
       .def("encode_jpeg",
            &PyJxlCodec::encode_jpeg_image,
@@ -199,11 +200,19 @@ NB_MODULE(_pylibjxl, m) {
            "timeout"_a = nb::none())
       .def("close", &PyJxlCodec::close, "Close the codec and release thread pool resources.")
       .def_prop_ro("closed", &PyJxlCodec::closed, "Whether the codec has been closed.")
-      .def_prop_ro("pool_size", &PyJxlCodec::pool_size, "Maximum number of parallel runners in the pool.")
-      .def_prop_ro("total_runners", &PyJxlCodec::total_runners, "Total runners currently allocated.")
-      .def_prop_ro("available_runners", &PyJxlCodec::available_runners, "Idle runners ready for immediate use.")
-      .def_prop_ro("in_use_runners", &PyJxlCodec::in_use_runners, "Number of runners currently borrowed/active.")
-      .def_prop_ro("threads_per_runner", &PyJxlCodec::threads_per_runner, "Worker threads allocated to each runner.")
+      .def_prop_ro(
+          "pool_size", &PyJxlCodec::pool_size, "Maximum number of parallel runners in the pool.")
+      .def_prop_ro(
+          "total_runners", &PyJxlCodec::total_runners, "Total runners currently allocated.")
+      .def_prop_ro("available_runners",
+                   &PyJxlCodec::available_runners,
+                   "Idle runners ready for immediate use.")
+      .def_prop_ro("in_use_runners",
+                   &PyJxlCodec::in_use_runners,
+                   "Number of runners currently borrowed/active.")
+      .def_prop_ro("threads_per_runner",
+                   &PyJxlCodec::threads_per_runner,
+                   "Worker threads allocated to each runner.")
       .def("__enter__", &PyJxlCodec::enter, nb::rv_policy::reference)
       .def("__exit__",
            &PyJxlCodec::exit,
@@ -274,9 +283,7 @@ NB_MODULE(_pylibjxl, m) {
 
   m.def(
       "jxl_to_jpeg_file",
-      [](const std::string &in_path,
-         const std::string &out_path,
-         std::optional<double> timeout) {
+      [](const std::string &in_path, const std::string &out_path, std::optional<double> timeout) {
         std::optional<std::chrono::milliseconds> t;
         if (timeout.has_value()) {
           t = std::chrono::milliseconds(static_cast<int64_t>(*timeout * 1000.0));

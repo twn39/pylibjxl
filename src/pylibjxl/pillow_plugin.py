@@ -15,7 +15,8 @@ except ImportError:
     Image = None  # type: ignore[assignment]
     ImageFile = None  # type: ignore[assignment]
 
-import pylibjxl
+from ._io import encode, probe
+from ._pylibjxl import decode  # type: ignore
 
 _JXL_HEADER_PREFIXES = (
     b"\xff\x0a",  # Naked JXL codestream
@@ -58,7 +59,7 @@ if ImageFile is not None:
                 self.fp.seek(pos)
 
             try:
-                info = pylibjxl.probe(header_bytes)
+                info = probe(header_bytes)
             except Exception:
                 # If 64KB wasn't enough (rare large header boxes), read full buffer
                 if hasattr(self.fp, "seek"):
@@ -66,7 +67,7 @@ if ImageFile is not None:
                 full_data = self.fp.read()
                 if hasattr(self.fp, "seek"):
                     self.fp.seek(pos)
-                info = pylibjxl.probe(full_data)
+                info = probe(full_data)
 
             self._size = (info["width"], info["height"])
             channels = info["channels"]
@@ -111,7 +112,7 @@ if ImageFile is not None:
                     self.fp = None
 
                     # Decode with full metadata
-                    array, meta = pylibjxl.decode(data, metadata=True)
+                    array, meta = decode(data, metadata=True)
 
                     # Populate metadata
                     if "icc" in meta:
@@ -222,7 +223,7 @@ def _save(
     if not arr.flags.c_contiguous:
         arr = np.ascontiguousarray(arr)
 
-    jxl_bytes = pylibjxl.encode(
+    jxl_bytes = encode(
         arr,
         effort=effort,
         distance=distance,

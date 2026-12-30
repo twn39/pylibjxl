@@ -200,25 +200,27 @@ To maximize hardware utilization without causing CPU cache thrashing or context-
 
 $$\text{Active Runners } (M) \times \text{Threads Per Runner } (N) \le \text{Available CPU Cores}$$
 
-`pylibjxl` provides optimal presets for different workloads:
+`pylibjxl` provides optimal presets for different workloads (on Apple Silicon, core counts automatically target **P-cores** to avoid E-core stragglers):
 
 | Workload Mode | Configuration | Characteristics | Best For |
 |:---|:---|:---|:---|
-| **High-Concurrency Web Server** *(Default)* | `pool_size = Cores`, `threads = 1` | Maximizes global QPS; requests execute in parallel without CPU starvation. | FastAPI, Django, Celery, Tornado |
-| **Low-Latency Single Image** | `pool_size = 1`, `threads = Cores` | Uses all cores to encode/decode a single image as fast as possible. | CLI tools, batch scripts, offline pipelines |
-| **Auto-Balanced** | `pool_size = 0`, `threads = 0` | Automatically balances $M$ and $N$ based on detected CPU cores. | General production applications |
+| **Auto-Balanced** *(Default)* | `pool_size = 0`, `threads = 0` | Automatically balances $M$ and $N$ (`threads = min(cores, clamp(cores // 2, 2, 4))`) for both fast single-image latency and multi-request scaling. | General applications, mixed web & batch workloads |
+| **High-Concurrency Web Server** | `pool_size = Cores`, `threads = 1` | Maximizes global QPS under heavy fan-out; requests execute in parallel without CPU starvation. | High-QPS FastAPI, Django, Celery services |
+| **Low-Latency Single Image** | `pool_size = 1`, `threads = 0` (or `Cores`) | Dedicates all effective cores to a single image for minimum latency. | CLI tools, offline pipelines, real-time thumbnails |
 
 ### 3. Elastic RunnerPool Lifecycle
 - **Zero Cold-Start Latency**: Pre-allocates 1 warm runner upon creation so the first request incurs zero setup overhead.
 - **On-Demand Dynamic Expansion**: Spawns additional runners only when concurrent load demands it, up to `max_pool_size`.
+- **Thumbnail Fast Path**: Single-group small images (`suggested_threads <= 1`) bypass the parallel runner completely to eliminate thread dispatch overhead.
 - **Idle Reaping**: Tracks timestamp activity and automatically deallocates idle runners beyond the baseline after `idle_timeout` (default 30s), reclaiming system memory during traffic lulls.
 
-### 4. Double-Layer Backpressure
-In Python web frameworks, asynchronous task queues (e.g. `asyncio.to_thread`) are unbounded by default. Under a traffic surge, thousands of coroutines can flood the thread pool queue, causing out-of-memory crashes.
+### 4. Double-Layer Backpressure & Scoped Executor Isolation
+In Python web frameworks, shared `asyncio.to_thread` queues are unbounded by default. Under a traffic surge, thousands of coroutines can flood the default thread pool queue, causing out-of-memory crashes or starving unrelated I/O.
 
-`AsyncJXL` solves this with **Double-Layer Backpressure**:
-1. **Event Loop Layer (`asyncio.Semaphore`)**: Restricts the maximum number of concurrent tasks entering the thread pool. Excess tasks wait on the event loop with bounded `asyncio.wait_for` timeouts.
-2. **C++ Native Layer (`std::condition_variable`)**: Bounded `acquire(timeout)` ensures OS threads never block indefinitely.
+`AsyncJXL` solves this with **Scoped Isolation & Double-Layer Backpressure**:
+1. **Event Loop Layer (`asyncio.Semaphore` + Dedicated `ThreadPoolExecutor`)**: Runs JXL tasks on a scoped executor (`max_workers = pool_size`) bounded by a semaphore released inside each worker's `finally` hook via `loop.call_soon_threadsafe` (preventing cancellation over-subscription). Excess tasks wait on the event loop with bounded `asyncio.wait_for` timeouts.
+2. **C++ Native Layer (`std::condition_variable`)**: Bounded `acquire(timeout)` ensures OS threads never block indefinitely, and closing the pool wakes blocked acquirers immediately.
+3. **JPEG Head-of-Line Isolation**: Fast async TurboJPEG operations bypass the JXL semaphore so quick JPEG requests are never blocked behind slow JXL encodes.
 
 ```python
 # Check real-time pool metrics
@@ -248,30 +250,30 @@ except TimeoutError:
 
 `pylibjxl` is engineered for high-throughput production environments.
 
-### 🚀 pylibjxl vs. pillow-jxl Comparison
+### 🚀 pylibjxl vs. pillow-jxl-plugin Comparison
 
-*Tested on Apple Silicon (8-core), 1440x960 RGB image:*
+*Tested with `pytest-benchmark` on Apple Silicon (10-core, 8P+2E), 1440×960 RGB image (Median latency, default settings):*
 
-| Test Scenario | pillow-jxl (`num_threads=-1`) | pylibjxl (Default `threads=1`) | pylibjxl (Multi-thread `threads=8`) | Comparison Result |
-|:---|:---:|:---:|:---:|:---|
-| **JXL Decode Latency** | 19.68 ms | 43.26 ms | **17.79 ms** | **pylibjxl is ~11% faster** |
-| **JXL Encode (effort=7)** | 139.00 ms | 321.00 ms | **117.00 ms** | **pylibjxl is ~19% faster** |
-| **8-Task Concurrent Throughput** | Heavy context thrashing | **129.0 OPS** | - | **pylibjxl scales linearly** |
+| Test Scenario | pillow-jxl-plugin | pylibjxl (Default Auto-Balanced) | Comparison Result |
+|:---|:---:|:---:|:---|
+| **JXL Decode Latency** | 15.69 ms | **13.97 ms** | **pylibjxl is ~11% faster out of the box** |
+| **JXL Encode (effort=1)** | 18.13 ms | **17.44 ms** | **pylibjxl is ~4% faster** |
+| **JXL Encode (effort=4)** | 33.59 ms | **32.75 ms** | **pylibjxl is ~3% faster** |
+| **JXL Encode (effort=7)** | 170.86 ms | **166.82 ms** | **pylibjxl is ~2% faster** |
 
-> [!NOTE]
-> **Why does pillow-jxl seem faster on single-image defaults?**  
-> `pillow-jxl` defaults to `num_threads = -1`, forcing all CPU cores onto a single image. While beneficial for single-image CLI scripts, this creates severe CPU thread contention in concurrent web servers (e.g. 8 simultaneous requests launch $8 \times 8 = 64$ threads).  
-> `pylibjxl` defaults to `threads=1` per runner to optimize overall throughput. When configured to use equivalent multi-threading (`pylibjxl.JXL(threads=8)`), **pylibjxl outperforms pillow-jxl across both encode and decode**.
+> [!TIP]
+> **Need even lower single-image latency?**  
+> `pylibjxl` defaults to P-core auto-balancing so both single-image latency and concurrent requests stay fast without thread contention. For dedicated single-image CLI scripts that can monopolize all P-cores, use `pylibjxl.JXL(pool_size=1)` (~10.6 ms decode on the same benchmark).
 
 ### 📊 Multi-Core Concurrency Throughput Scaling
-*Evaluated with `pytest-benchmark` on Apple Silicon (1440x960 RGB image):*
+*Evaluated with `pytest-benchmark` on Apple Silicon (1440×960 RGB image, concurrent decode):*
 
-| Concurrent Tasks | Total Latency (Mean) | Total Throughput | Multi-Core Scaling |
+| Concurrent Tasks | Total Latency (Median) | Effective Throughput | Speedup vs. 1 Task |
 |:---:|:---:|:---:|:---:|
-| **1 Task** | 25.75 ms | 38.8 tasks/sec | 1.00x |
-| **2 Tasks** | 29.04 ms | 68.9 tasks/sec | **1.77x** |
-| **4 Tasks** | 33.51 ms | 119.4 tasks/sec | **3.07x** |
-| **8 Tasks** | 62.02 ms | **129.0 tasks/sec** | **3.32x** |
+| **1 Task** | 15.93 ms | 62.8 tasks/sec | 1.00x |
+| **2 Tasks** | 19.37 ms | 103.3 tasks/sec | **1.64x** |
+| **4 Tasks** | 37.46 ms | 106.8 tasks/sec | **1.70x** |
+| **8 Tasks** | 72.48 ms | **110.4 tasks/sec** | **1.76x** |
 
 ### 🛠️ Key Architectural Advantages
 - **GIL-Free Execution**: The C++ core releases Python's Global Interpreter Lock (GIL) during all heavy encoding and decoding tasks.
@@ -285,20 +287,22 @@ except TimeoutError:
 
 ### 🖼️ JXL In-Memory Operations
 
-#### `encode(input, effort=7, distance=1.0, lossless=False, decoding_speed=0, *, exif=None, xmp=None, jumbf=None) -> bytes`
+#### `encode(input, effort=7, distance=1.0, lossless=False, decoding_speed=0, *, exif=None, xmp=None, jumbf=None, icc=None, timeout=None) -> bytes`
 #### `async encode_async(...) -> bytes`
 Encodes a NumPy array into JPEG XL format.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `input` | `ndarray` | *required* | uint8 array of shape `(H, W, 3)` or `(H, W, 4)` |
+| `input` | `ndarray` | *required* | uint8 array of shape `(H, W)`, `(H, W, 1)`, `(H, W, 3)`, or `(H, W, 4)` (supports read-only arrays zero-copy). |
 | `effort` | `int` | `7` | Speed/size tradeoff `[1-11]`. 1=fastest, 11=best compression. |
 | `distance` | `float` | `1.0` | Perceptual quality `[0.0-25.0]`. 0.0=lossless, 1.0=visually lossless. |
 | `lossless` | `bool` | `False` | If `True`, enables mathematical lossless mode. |
 | `decoding_speed` | `int` | `0` | Decoding speed tier `[0-4]`. 0=default, 4=fastest decoding. |
-| `exif` | `bytes` | `None` | Optional raw EXIF metadata. |
-| `xmp` | `bytes` | `None` | Optional raw XMP (XML) metadata. |
-| `jumbf` | `bytes` | `None` | Optional raw JUMBF metadata. |
+| `exif` | `bytes \| Buffer` | `None` | Optional raw EXIF metadata. |
+| `xmp` | `bytes \| Buffer` | `None` | Optional raw XMP (XML) metadata. |
+| `jumbf` | `bytes \| Buffer` | `None` | Optional raw JUMBF metadata. |
+| `icc` | `bytes \| Buffer` | `None` | Optional ICC color profile bytes (defaults to sRGB). |
+| `timeout` | `float \| None` | `None` | Optional runner acquisition timeout in seconds. |
 
 ```python
 # Synchronous encoding
@@ -310,14 +314,16 @@ data = await pylibjxl.encode_async(image, distance=0.5)
 
 ---
 
-#### `decode(data, *, metadata=False) -> ndarray | tuple[ndarray, dict]`
+#### `decode(data, metadata=False, out=None, timeout=None) -> ndarray | tuple[ndarray, dict]`
 #### `async decode_async(...) -> ndarray | tuple[ndarray, dict]`
-Decodes JPEG XL bytes back into a NumPy array.
+Decodes JPEG XL bytes (or any buffer-protocol object) back into a NumPy array.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `data` | `bytes` | *required* | JPEG XL encoded bytes. |
-| `metadata` | `bool` | `False` | If `True`, returns a tuple including a metadata dictionary. |
+| `data` | `bytes \| Buffer` | *required* | JPEG XL encoded bytes, `memoryview`, `bytearray`, `mmap`, etc. |
+| `metadata` | `bool` | `False` | If `True`, returns `(image, meta)` including EXIF/XMP/JUMBF and `"icc"`/`"icc_profile"`. |
+| `out` | `ndarray \| None` | `None` | Optional pre-allocated C-contiguous uint8 `ndarray` for zero-allocation in-place decode. |
+| `timeout` | `float \| None` | `None` | Optional runner acquisition timeout in seconds. |
 
 ```python
 # Basic decode
@@ -332,17 +338,20 @@ print(f"EXIF size: {len(meta.get('exif', b''))} bytes")
 
 ### 💾 JXL File I/O
 
-#### `read(path, *, metadata=False)` / `async read_async(...)`
+#### `read(path, *, metadata=False, out=None, use_mmap=False, timeout=None)` / `async read_async(...)`
 Reads a `.jxl` file from disk and decodes it.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `path` | `str | Path` | *required* | Path to the source `.jxl` file. |
+| `path` | `str \| Path` | *required* | Path to the source `.jxl` file. |
 | `metadata` | `bool` | `False` | Whether to return metadata alongside the image. |
+| `out` | `ndarray \| None` | `None` | Optional pre-allocated C-contiguous uint8 `ndarray` for in-place decode. |
+| `use_mmap` | `bool` | `False` | Use zero-copy OS memory mapping (`mmap`) for file reads. |
+| `timeout` | `float \| None` | `None` | Optional runner acquisition timeout in seconds. |
 
 ```python
 img = pylibjxl.read("input.jxl")
-img, meta = await pylibjxl.read_async("input.jxl", metadata=True)
+img, meta = await pylibjxl.read_async("input.jxl", metadata=True, use_mmap=True)
 ```
 
 ---
@@ -352,7 +361,7 @@ Encodes a NumPy array and writes it directly to a `.jxl` file.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `path` | `str | Path` | *required* | Destination file path. |
+| `path` | `str \| Path` | *required* | Destination file path. |
 | `image` | `ndarray` | *required* | The image data to encode. |
 | `...` | | | Supports all parameters from `encode()`. |
 
@@ -366,11 +375,11 @@ await pylibjxl.write_async("output.jxl", image, lossless=True)
 ### 🔍 Ultra-Fast Image Probing
 
 #### `probe(data) -> dict` / `async probe_async(...) -> dict`
-Extracts image dimensions, channels, bit depth, and suggested threads in **< 0.05ms** (~20μs) without decoding pixel buffers or allocating runner threads.
+Extracts image dimensions, channels, bit depth, animation flag, and suggested threads in **< 0.05ms** (~20μs) without decoding pixel buffers or allocating runner threads.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `data` | `bytes | Buffer` | *required* | JPEG XL encoded bytes or any buffer object. |
+| `data` | `bytes \| Buffer` | *required* | JPEG XL encoded bytes or any buffer object. |
 
 Returns a dictionary:
 ```python
@@ -380,19 +389,20 @@ Returns a dictionary:
     "channels": 3,
     "has_alpha": False,
     "bits_per_sample": 8,
+    "have_animation": False,
     "suggested_threads": 2,
 }
 ```
 
 ---
 
-#### `probe_file(path, *, use_mmap=True) -> dict`
+#### `probe_file(path, *, use_mmap=False) -> dict` / `async probe_file_async(...) -> dict`
 Probes image metadata directly from a file path.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `path` | `str | Path` | *required* | Path to the source `.jxl` file. |
-| `use_mmap` | `bool` | `True` | Use zero-copy memory mapping for probe header reads. |
+| `path` | `str \| Path` | *required* | Path to the source `.jxl` file. |
+| `use_mmap` | `bool` | `False` | Use zero-copy memory mapping for probe header reads. |
 
 ```python
 info = pylibjxl.probe_file("photo.jxl", use_mmap=True)
@@ -408,7 +418,7 @@ Encodes a NumPy array to JPEG bytes using high-speed libjpeg-turbo.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `input` | `ndarray` | *required* | uint8 array of shape `(H, W, 3)`. |
+| `input` | `ndarray` | *required* | uint8 array of shape `(H, W)`, `(H, W, 1)`, `(H, W, 3)`, or `(H, W, 4)`. |
 | `quality` | `int` | `95` | JPEG quality factor `[1-100]`. |
 
 ```python
@@ -417,12 +427,13 @@ jpeg_bytes = pylibjxl.encode_jpeg(image, quality=90)
 
 ---
 
-#### `decode_jpeg(data) -> ndarray` / `async decode_jpeg_async(...)`
-Decodes JPEG bytes to a NumPy RGB array.
+#### `decode_jpeg(data, out=None) -> ndarray` / `async decode_jpeg_async(...)`
+Decodes JPEG bytes (or any buffer-protocol object) to a NumPy array.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `data` | `bytes` | *required* | JPEG encoded bytes. |
+| `data` | `bytes \| Buffer` | *required* | JPEG encoded bytes or buffer object. |
+| `out` | `ndarray \| None` | `None` | Optional pre-allocated C-contiguous uint8 `ndarray` for in-place decode. |
 
 ```python
 image = pylibjxl.decode_jpeg(jpeg_bytes)
@@ -430,11 +441,11 @@ image = pylibjxl.decode_jpeg(jpeg_bytes)
 
 ---
 
-#### `read_jpeg(path)` / `write_jpeg(path, image, quality=95)`
-Stand-alone JPEG file I/O operations using libjpeg-turbo.
+#### `read_jpeg(path, *, out=None, use_mmap=False)` / `write_jpeg(path, image, quality=95)`
+Stand-alone JPEG file I/O operations using libjpeg-turbo (with `read_jpeg_async` / `write_jpeg_async` async variants).
 
 ```python
-img = pylibjxl.read_jpeg("photo.jpg")
+img = pylibjxl.read_jpeg("photo.jpg", use_mmap=True)
 pylibjxl.write_jpeg("output.jpg", img, quality=85)
 ```
 
