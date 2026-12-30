@@ -1,14 +1,16 @@
+import importlib
 import io
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 from PIL import Image
 
 try:
-    import pillow_jxl
+    pillow_jxl: Any = importlib.import_module("pillow_jxl")
 except ImportError:
-    pillow_jxl = None  # type: ignore[assignment]
+    pillow_jxl = None
 
 import pylibjxl
 

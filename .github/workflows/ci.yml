@@ -36,9 +36,6 @@ jobs:
       - name: Typecheck with Ty
         run: uv run --no-sync ty check src tests
 
-      - name: Typecheck with Pyright
-        run: uv run --no-sync pyright
-
   test:
     name: Test (${{ matrix.os }}, py${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
